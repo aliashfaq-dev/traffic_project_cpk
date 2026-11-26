@@ -5,3 +5,5 @@ __pycache__/
 .env
 .ipynb_checkpoints/
 .vscode/
+models/*.pth
+models/*.pt

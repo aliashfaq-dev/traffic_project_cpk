@@ -1,5 +1,5 @@
 """
-main.py — CLI entry point.
+main.py — CLI entry point for the color + make/model + damage pipeline.
 
 Usage:
     python main.py --image test_images/car1.jpg
@@ -16,29 +16,43 @@ import inference
 RESULTS_FILE = "outputs/results.json"
 
 
-def save(result: dict, image_path: str) -> str:
-    """Append one detection to the single results JSON (replace same image)."""
+def run(image_path: str):
+    """Run all models on one image and append the combined result."""
+    mm = inference.predict(image_path)
+    color = inference.predict_color(image_path)
+    damage = inference.predict_damage(image_path)
+
+    result = {
+        "image": os.path.basename(image_path),
+        "color": color["color"],
+        "color_confidence": color["color_confidence"],
+        "make": mm["make"],
+        "make_confidence": mm["make_confidence"],
+        "model": mm["model"],
+        "model_confidence": mm["model_confidence"],
+        "damage": damage["damage"],
+        "damage_confidence": damage["damage_confidence"],
+    }
+    print(json.dumps(result, indent=2))
+    out = save(result)
+    print(f"  → saved: {out}", file=sys.stderr)
+
+
+def save(result: dict) -> str:
+    """Append one result to the single results JSON (replace same image)."""
     os.makedirs("outputs", exist_ok=True)
-    name = os.path.basename(image_path)
 
     records = []
     if os.path.isfile(RESULTS_FILE):
         with open(RESULTS_FILE, encoding="utf-8") as f:
             records = json.load(f)
 
-    records = [r for r in records if r.get("image") != name]
-    records.append({"image": name, "make": result["make"], "model": result["model"]})
+    records = [r for r in records if r.get("image") != result["image"]]
+    records.append(result)
 
     with open(RESULTS_FILE, "w", encoding="utf-8") as f:
         json.dump(records, f, indent=2)
     return RESULTS_FILE
-
-
-def run(image_path: str):
-    result = inference.predict(image_path)
-    print(json.dumps(result, indent=2))
-    out = save(result, image_path)
-    print(f"  → saved: {out}", file=sys.stderr)
 
 
 def main():
