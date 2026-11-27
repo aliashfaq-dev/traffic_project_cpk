@@ -1,13 +1,19 @@
 """
-inference.py — preprocess images, run both models, return predictions.
+inference.py — preprocess images, run all models, return predictions.
 """
 
+import logging
 import os
+
 import torch
 import torch.nn.functional as F
 from PIL import Image
 from torchvision import transforms
+
+import config
 import model as M
+
+log = logging.getLogger(__name__)
 
 SUPPORTED = {".jpg", ".jpeg", ".png"}
 
@@ -15,13 +21,13 @@ _imagenet_norm = transforms.Normalize(mean=[0.485, 0.456, 0.406],
                                       std=[0.229, 0.224, 0.225])
 
 _make_transform = transforms.Compose([
-    transforms.Resize((M.MAKE_IMAGE_SIZE, M.MAKE_IMAGE_SIZE)),
+    transforms.Resize((config.MAKE_IMAGE_SIZE, config.MAKE_IMAGE_SIZE)),
     transforms.ToTensor(),
     _imagenet_norm,
 ])
 
 _color_transform = transforms.Compose([
-    transforms.Resize((M.COLOR_IMAGE_SIZE, M.COLOR_IMAGE_SIZE)),
+    transforms.Resize((config.COLOR_IMAGE_SIZE, config.COLOR_IMAGE_SIZE)),
     transforms.ToTensor(),
     _imagenet_norm,
 ])
@@ -33,7 +39,8 @@ def _load_image(image_path):
         return None
     try:
         return Image.open(image_path).convert("RGB")
-    except Exception:
+    except Exception as exc:
+        log.warning("Could not read image %s: %s", image_path, exc)
         return None
 
 
@@ -84,7 +91,7 @@ def predict_damage(image_path: str) -> dict:
         return {"damage": None, "damage_confidence": None}
 
     net = M.get_damage_model()
-    result = net.predict(image_path, verbose=False)[0]
+    result = net.predict(image_path, conf=config.DAMAGE_CONF, verbose=False)[0]
     if len(result.boxes) == 0:
         return {"damage": None, "damage_confidence": None}
 

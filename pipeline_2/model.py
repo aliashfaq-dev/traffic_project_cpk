@@ -1,16 +1,13 @@
 """
-model.py — load both checkpoints once; expose models + class-label info.
+model.py — load checkpoints once; expose models + class-label info.
 """
+
+import os
 
 import torch
 import timm
 
-MAKE_MODEL_CHECKPOINT = "models/efficientnet_b3_stanford300_augv2_best.pt"
-COLOR_CHECKPOINT = "models/best_model.pth"
-DAMAGE_CHECKPOINT = "models/car_damage.pt"
-
-MAKE_IMAGE_SIZE = 300    # TwinCar EfficientNet-B3
-COLOR_IMAGE_SIZE = 380   # EfficientNet-B4
+import config
 
 # Color classes (alphabetical order; checkpoint config merges "tan" -> "beige")
 COLOR_CLASSES = [
@@ -28,12 +25,18 @@ def get_device():
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
+def _require(path):
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"Model checkpoint not found: {path}")
+
+
 def get_model():
     """Make/model model — return (net, device), loading once."""
     global _make_model, _label_mappings
     if _make_model is None:
+        _require(config.MAKE_MODEL_PATH)
         device = get_device()
-        ckpt = torch.load(MAKE_MODEL_CHECKPOINT, map_location=device)
+        ckpt = torch.load(config.MAKE_MODEL_PATH, map_location=device)
         _label_mappings = ckpt["label_mappings"]   # [{make, model, year}, ...]
         net = timm.create_model(ckpt["backbone"], pretrained=False,
                                 num_classes=ckpt["num_classes"])
@@ -47,8 +50,9 @@ def get_color_model():
     """Color model — return (net, device), loading once."""
     global _color_model
     if _color_model is None:
+        _require(config.COLOR_MODEL_PATH)
         device = get_device()
-        ckpt = torch.load(COLOR_CHECKPOINT, map_location=device)
+        ckpt = torch.load(config.COLOR_MODEL_PATH, map_location=device)
         cfg = ckpt["config"]
         net = timm.create_model(cfg["model_name"], pretrained=False,
                                 num_classes=cfg["num_classes"],
@@ -69,6 +73,7 @@ def get_damage_model():
     """Damage detector (Ultralytics YOLO) — load once."""
     global _damage_model
     if _damage_model is None:
+        _require(config.DAMAGE_MODEL_PATH)
         from ultralytics import YOLO
-        _damage_model = YOLO(DAMAGE_CHECKPOINT)
+        _damage_model = YOLO(config.DAMAGE_MODEL_PATH)
     return _damage_model
