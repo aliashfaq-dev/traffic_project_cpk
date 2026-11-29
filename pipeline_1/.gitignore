@@ -186,6 +186,11 @@ Desktop.ini
 *.hdf5
 *.weights.h5
 
+# Pipeline runtime
+cache/
+logs/
+snapshots/
+
 # TensorFlow ckpts
 checkpoint
 *.ckpt

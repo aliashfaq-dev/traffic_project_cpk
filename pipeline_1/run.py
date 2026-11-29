@@ -97,7 +97,7 @@ def parse_args():
     parser.add_argument("--plate-syntax-correction", action="store_true", default=False)
     parser.add_argument("--output-video", type=str, default="output/annotated_output.mp4")
     parser.add_argument("--vehicle-conf", type=float, default=0.30)
-    parser.add_argument("--vehicle-weights", type=str, default="yolo11m.pt", help="Vehicle detection model (custom .pt or .engine)")
+    parser.add_argument("--vehicle-weights", type=str, default=None, help="Vehicle detection model (custom .pt or .engine); defaults to yolo11m.pt, or yolo11n.pt on the CPU 'light' profile")
     parser.add_argument("--ignore-classes", type=str, default="other", help="Comma-separated class names to ignore (default: 'other')")
     parser.add_argument("--conf-per-class", type=str, default="", help="Optional per-class conf overrides, e.g. 'car:0.25,truck:0.35'")
     parser.add_argument("--alpr-interval", type=int, default=3)
@@ -198,9 +198,11 @@ def main() -> None:
 
     # Env defaults for source, weights, plate_format, perf_profile
     video_source = args.source
-    vehicle_weights = args.vehicle_weights or os.environ.get("VEHICLE_WEIGHTS", "yolo11m.pt")
-    plate_format = args.plate_format or os.environ.get("PLATE_FORMAT", "GENERAL")
-    perf_profile = args.perf_profile or os.environ.get("PERF_PROFILE", "auto")
+    vehicle_weights = args.vehicle_weights or "yolo11m.pt"
+    plate_format = args.plate_format or "GENERAL"
+    perf_profile = args.perf_profile or "auto"
+
+    models_dir = Path(repo_root) / "models"
 
     # Auto-detect GPU for perf_profile
     if perf_profile == "auto":
@@ -214,10 +216,31 @@ def main() -> None:
     # Apply light profile settings (CPU-friendly)
     alpr_interval = args.alpr_interval
     vehicle_imgsz = 960
+    alpr_max_per_pass = 0  # unlimited (GPU/full profile)
     if perf_profile == "light":
+        # On a CPU-only box the vehicle detector is the dominant cost, so the default
+        # yolo11m is far too heavy (1.0-1.6 s/frame on a 2-core laptop). Fall back to the
+        # nano model unless the operator pinned --vehicle-weights explicitly.
+        if args.vehicle_weights is None and vehicle_weights == "yolo11m.pt":
+            vehicle_weights = "yolo11n.pt"
         alpr_interval = max(args.alpr_interval, 5)  # Less frequent ALPR
+        alpr_max_per_pass = 3  # Only read the 3 most promising tracks each pass
         vehicle_imgsz = 640  # Smaller inference size
-        print(f"[PERF] Light profile: alpr_interval={alpr_interval}, vehicle_imgsz={vehicle_imgsz}")
+        # Use every core available; the default (2) leaves a 4-thread laptop half idle.
+        try:
+            import torch
+            cpu_threads = os.cpu_count() or 2
+            if torch.get_num_threads() < cpu_threads:
+                torch.set_num_threads(cpu_threads)
+            print(f"[PERF] Torch threads: {torch.get_num_threads()}")
+        except Exception:
+            pass
+        print(f"[PERF] Light profile: alpr_interval={alpr_interval}, vehicle_imgsz={vehicle_imgsz}, weights={vehicle_weights}, alpr_tracks_per_pass={alpr_max_per_pass}")
+
+    if not Path(vehicle_weights).is_absolute():
+        model_in_models = models_dir / vehicle_weights
+        if model_in_models.exists():
+            vehicle_weights = str(model_in_models)
 
     # Parse ignore_classes
     ignore_classes = [c.strip() for c in args.ignore_classes.split(",") if c.strip()] if args.ignore_classes else ["other"]
@@ -243,6 +266,7 @@ def main() -> None:
         simulate_realtime=args.simulate_realtime,
         alpr_frame_interval=alpr_interval,
         alpr_on_crops=args.alpr_on_crops,
+        alpr_max_tracks_per_pass=alpr_max_per_pass,
         min_track_frames=args.min_track_frames,
         max_disappeared_frames=args.disappeared_frames,
         min_readable_vehicle_area=args.min_area,
@@ -281,15 +305,8 @@ def main() -> None:
         if not video_source:
             video_source = config.rtsp_url
 
-    # Env default for camera 1 RTSP URL
     if not video_source:
-        cam1_rtsp = os.environ.get("CAMERA_1_RTSP_URL")
-        if cam1_rtsp and cam1_rtsp.strip():
-            video_source = cam1_rtsp.strip()
-            print(f"[INPUT] Using CAMERA_1_RTSP_URL from env: {video_source}")
-
-    if not video_source:
-        for fallback in ("stream_2.mp4", "stream.mp4"):
+        for fallback in ("samples/stream_2.mp4", "stream.mp4"):
             if Path(fallback).exists():
                 video_source = fallback
                 print(f"[INPUT] No --source specified; using {video_source}")

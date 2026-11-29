@@ -14,7 +14,7 @@ def test_stream_2_golden():
             sys.executable,
             str(ROOT / "run.py"),
             "--source",
-            str(ROOT / "stream_2.mp4"),
+            str(ROOT / "samples" / "stream_2.mp4"),
             "--plate-format",
             "GENERAL",
             "--no-preview",

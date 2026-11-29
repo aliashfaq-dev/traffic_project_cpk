@@ -1,23 +1,17 @@
-"""
-Configuration settings for the Vehicle Detection, Tracking & FastALPR Pipeline.
-Loads environment variables from .env (with override=True) for Neon Postgres & Neon S3.
-"""
+"""Fixed pipeline configuration plus DATABASE_URL-only environment loading."""
 
-import json
 import os
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Union, Dict
+from typing import Dict, List, Optional, Union
 
-try:
-    from dotenv import load_dotenv
-    _root = Path(__file__).resolve().parent
-    load_dotenv(_root / ".env", override=True)
-    if (_root / ".env.local").exists():
-        load_dotenv(_root / ".env.local", override=True)
-except ImportError:
-    pass
+from dotenv import load_dotenv
+
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env", override=False)
 
 
 @dataclass
@@ -65,6 +59,8 @@ class PipelineConfig:
     alpr_frame_interval: int = 3
     alpr_on_crops: bool = True
     alpr_crop_min_width: int = 608
+    # Cap on vehicle crops read per ALPR pass; 0 = unlimited. Set by the CPU 'light' profile.
+    alpr_max_tracks_per_pass: int = 0
 
     # Plate Formatting & Consensus
     plate_format: str = "GENERAL"  # "GENERAL", "UK", or "PAKISTAN"
@@ -97,9 +93,7 @@ class PipelineConfig:
 
     # Event Sinks (Neon Postgres, Neon S3 Object Storage, WebSocket)
     database_url: Optional[str] = field(default_factory=lambda: os.environ.get("DATABASE_URL"))
-    ws_port: Optional[int] = field(
-        default_factory=lambda: int(os.environ.get("WS_PORT", "8765")) if os.environ.get("WS_PORT") else 8765
-    )
+    ws_port: Optional[int] = 8765
     enable_ws: bool = True
     s3_endpoint_url: Optional[str] = field(default_factory=lambda: os.environ.get("AWS_ENDPOINT_URL_S3"))
     s3_access_key_id: Optional[str] = field(default_factory=lambda: os.environ.get("AWS_ACCESS_KEY_ID"))
@@ -131,12 +125,19 @@ class PipelineConfig:
     drive_output_dir: Path = Path("/content/drive/MyDrive/ALPR_Output")
 
     def __post_init__(self) -> None:
-        self.base_output_dir = Path(self.base_output_dir)
-        self.snapshots_dir = Path(self.snapshots_dir)
-        self.events_json_path = Path(self.events_json_path)
-        self.events_jsonl_path = Path(self.events_jsonl_path)
-        self.plate_reads_jsonl_path = Path(self.plate_reads_jsonl_path)
-        self.plate_crops_dir = Path(self.plate_crops_dir)
+        for name in (
+            "base_output_dir",
+            "snapshots_dir",
+            "events_json_path",
+            "events_jsonl_path",
+            "plate_reads_jsonl_path",
+            "plate_crops_dir",
+        ):
+            value = getattr(self, name)
+            path = Path(value)
+            if not path.is_absolute():
+                path = BASE_DIR / path
+            setattr(self, name, path)
 
         self.snapshots_dir.mkdir(parents=True, exist_ok=True)
         self.base_output_dir.mkdir(parents=True, exist_ok=True)
@@ -203,18 +204,6 @@ def load_camera_from_json(
             cfg.min_readable_vehicle_area = float(matched["min_readable_vehicle_area"])
         if matched.get("roi_polygon"):
             cfg.roi_polygon = matched["roi_polygon"]
-
-        # Env overrides (CAMERA_n_RTSP_URL, CAMERA_n_NAME, CAMERA_n_LOCATION)
-        if cam_num and 1 <= cam_num <= 40:
-            env_rtsp = os.environ.get(f"CAMERA_{cam_num}_RTSP_URL")
-            env_name = os.environ.get(f"CAMERA_{cam_num}_NAME")
-            env_loc = os.environ.get(f"CAMERA_{cam_num}_LOCATION")
-            if env_rtsp is not None:
-                cfg.rtsp_url = env_rtsp if env_rtsp.strip() else ""
-            if env_name is not None:
-                cfg.camera_name = env_name
-            if env_loc is not None:
-                cfg.camera_location = env_loc
 
         # Mark if not configured
         if not cfg.rtsp_url:
