@@ -146,7 +146,7 @@ export function CameraSourceSettings({ initialCameras, isAdmin }: { initialCamer
   return (
     <SettingsSection
       title="Production camera sources"
-      description="PostgreSQL is the source of truth. Saving an RTSP URL notifies Pipeline 1, which reconnects the assigned camera; credentials are never sent back to the browser."
+      description="PostgreSQL is the source of truth. In Docker, enter a camera's reachable LAN IP or hostname (localhost points to the container); internal service URLs are generated automatically. Saving an RTSP URL notifies Pipeline 1, which reconnects the assigned camera. Credentials are never sent back to the browser."
     >
       {isAdmin && (
         <div className="flex justify-end">

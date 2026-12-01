@@ -119,6 +119,21 @@ reachable from the Docker network. To reach a host-side RTSP relay, use
 `host.docker.internal` (for example, `rtsp://host.docker.internal:8554/pakistan`). The separate
 `next.js\public\videos\stream.mp4` asset is not the active camera feed.
 
+The fresh database initialization loads Pipeline 1's schema, including
+`events.snapshot_context`, which the dashboard reads. PostgreSQL only runs its
+initialization scripts for a new data volume; reusing an older database volume
+does not upgrade it, and the Next.js migration does not alter Pipeline 1 tables.
+Do not delete a volume containing data to fix a schema mismatch.
+
+No RTSP camera is required to build or start the dashboard. Compose supplies
+internal service URLs using Docker DNS (`db` and `pipeline1-api`), so the
+installation does not need the host PC's IP address. The web service starts
+when PostgreSQL is healthy even if Pipeline 1 is unavailable; camera controls
+will report the pipeline as unreachable until it comes up. Configure production
+RTSP URLs under Settings → Cameras. From a Docker container, `localhost` means
+that container; use the camera's reachable LAN IP/hostname, or
+`host.docker.internal` only when the stream is provided by a process on the host.
+
 Set `GEMINI_API_KEY` in the private `.env.docker` and recreate the `web`
 container if the AI assistant is needed; no API key is bundled. To stop the
 stack without deleting persistent data, run
