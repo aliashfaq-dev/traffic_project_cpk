@@ -1,0 +1,8 @@
+pipeline_2/models/*.pt filter=lfs diff=lfs merge=lfs -text
+pipeline_2/models/*.pth filter=lfs diff=lfs merge=lfs -text
+pgsql/bin/*.exe filter=lfs diff=lfs merge=lfs -text
+pgsql/bin/*.dll filter=lfs diff=lfs merge=lfs -text
+pgsql/bin/*.lib filter=lfs diff=lfs merge=lfs -text
+pgsql/lib/*.exe filter=lfs diff=lfs merge=lfs -text
+pgsql/lib/*.dll filter=lfs diff=lfs merge=lfs -text
+stream/mediamtx.exe filter=lfs diff=lfs merge=lfs -text
