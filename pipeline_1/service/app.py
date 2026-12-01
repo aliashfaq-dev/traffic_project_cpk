@@ -36,6 +36,7 @@ VIDEO_DIR = Path(os.environ.get("VIDEO_DIR", str(WORKSPACE_ROOT / "videos"))).re
 RTSP_BASE = os.environ.get("RTSP_BASE", "rtsp://127.0.0.1:8554")
 SERVICE_PORT = int(os.environ.get("SERVICE_PORT", "8000"))
 SERVICE_HOST = os.environ.get("SERVICE_HOST", "127.0.0.1")
+SERVICE_MAX_STREAMS = int(os.environ.get("SERVICE_MAX_STREAMS", "0"))
 
 # Global manager instance
 manager: Optional[StreamManager] = None
@@ -188,7 +189,9 @@ ws_manager = ConnectionManager()
 async def lifespan(app: FastAPI):
     global manager
     # Startup
-    streams_file = Path(__file__).parent / "streams.json"
+    streams_file = Path(
+        os.environ.get("SERVICE_STREAMS_FILE", str(Path(__file__).parent / "streams.json"))
+    )
     manager = StreamManager(
         streams_file=streams_file,
         video_dir=VIDEO_DIR,
@@ -196,6 +199,7 @@ async def lifespan(app: FastAPI):
         service_token=SERVICE_TOKEN,
         service_host=SERVICE_HOST,
         service_port=SERVICE_PORT,
+        max_active_streams=SERVICE_MAX_STREAMS,
     )
 
     if os.environ.get("SERVICE_AUTOSTART_STREAMS", "false").lower() in {"1", "true", "yes"}:
@@ -357,6 +361,9 @@ async def start_stream(
 ) -> Dict[str, str]:
     """Start a stream."""
     if not mgr.start_stream(stream_id):
+        status = mgr.get_status(stream_id) or {}
+        if status.get("last_error"):
+            raise HTTPException(status_code=409, detail=status["last_error"])
         raise HTTPException(status_code=404, detail="Stream not found or already running")
     return {"status": "starting"}
 

@@ -11,7 +11,13 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import config
-from worker import process_event, snapshot_path_for_event
+from worker import (
+    P2_VEHICLE_TYPES,
+    acquire_single_worker_lock,
+    claim_next_event,
+    process_event,
+    snapshot_path_for_event,
+)
 
 
 def test_snapshot_path_resolves_inside_shared_snapshots_folder(tmp_path, monkeypatch):
@@ -49,7 +55,7 @@ class FakeCursor:
         self.connection.token += 1
 
     def fetchone(self):
-        return (f"lease-{self.connection.token}",)
+        return {"analysis_updated_at": f"lease-{self.connection.token}"}
 
 
 class FakeConnection:
@@ -62,6 +68,49 @@ class FakeConnection:
 
     def cursor(self, *args, **kwargs):
         return FakeCursor(self)
+
+
+class FakeLockCursor:
+    def __init__(self, acquired):
+        self.acquired = acquired
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        return False
+
+    def execute(self, query, params):
+        assert "AS acquired" in query
+        assert params == ("pipeline_2_event_worker",)
+
+    def fetchone(self):
+        return {"acquired": self.acquired}
+
+
+class FakeLockConnection:
+    def __init__(self, acquired):
+        self.acquired = acquired
+
+    def cursor(self):
+        return FakeLockCursor(self.acquired)
+
+
+def test_worker_lock_reads_named_boolean_result():
+    acquire_single_worker_lock(FakeLockConnection(acquired=True))
+
+    with pytest.raises(RuntimeError, match="already running"):
+        acquire_single_worker_lock(FakeLockConnection(acquired=False))
+
+
+def test_worker_claims_only_configured_pipeline_two_vehicle_types():
+    connection = FakeConnection()
+
+    claim_next_event(connection, row_factory=None)
+
+    query, params = connection.updates[0]
+    assert "vehicle_type = ANY(%s)" in query
+    assert params[0] == list(P2_VEHICLE_TYPES)
 
 
 def test_worker_persists_each_model_stage_in_order(tmp_path, monkeypatch):

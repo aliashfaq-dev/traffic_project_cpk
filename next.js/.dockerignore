@@ -1,0 +1,10 @@
+.env
+.env.*
+.next/
+node_modules/
+public/videos/*.mp4
+public/stream.mp4
+coverage/
+playwright-report/
+test-results/
+*.log

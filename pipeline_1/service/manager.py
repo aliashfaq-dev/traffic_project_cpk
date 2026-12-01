@@ -71,13 +71,18 @@ class StreamManager:
         service_token: str,
         service_host: str = "127.0.0.1",
         service_port: int = 8000,
+        max_active_streams: int = 0,
     ):
+        if max_active_streams < 0:
+            raise ValueError("max_active_streams must be non-negative")
+
         self.streams_file = streams_file
         self.video_dir = video_dir.resolve()
         self.rtsp_base = rtsp_base.rstrip("/")
         self.service_token = service_token
         self.service_host = service_host
         self.service_port = service_port
+        self.max_active_streams = max_active_streams
 
         self._streams: Dict[str, StreamConfig] = {}
         self._status: Dict[str, StreamStatus] = {}
@@ -314,6 +319,18 @@ class StreamManager:
         status = self._status.get(stream_id, StreamStatus())
         if status.state == "running":
             return True
+
+        if self.max_active_streams:
+            active_workers = sum(
+                worker.poll() is None for worker in self._workers.values()
+            )
+            if active_workers >= self.max_active_streams:
+                status.state = "error"
+                status.last_error = (
+                    f"Maximum active stream limit of {self.max_active_streams} reached"
+                )
+                self._status[stream_id] = status
+                return False
 
         status.state = "starting"
         status.last_error = None

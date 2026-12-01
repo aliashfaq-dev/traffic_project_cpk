@@ -1,0 +1,128 @@
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    volumes:
+      - cpk-db-data:/var/lib/postgresql/data
+      - ./pipeline_1/sql/schema.sql:/docker-entrypoint-initdb.d/01-pipeline-schema.sql:ro
+      - ./next.js/sql/frontend.sql:/docker-entrypoint-initdb.d/02-frontend.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  pipeline1-api:
+    build:
+      context: ./pipeline_1
+    image: vehicle-detector-pipeline1:local
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      SERVICE_HOST: 127.0.0.1
+      SERVICE_MAX_STREAMS: "50"
+      SERVICE_STREAMS_FILE: /app/output/streams.json
+      VIDEO_DIR: /app/videos
+    command:
+      - python
+      - -m
+      - uvicorn
+      - service.app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    user: "${PUID:-1000}:${PGID:-1000}"
+    gpus: all
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./docker-output:/app/output
+      - ./videos:/app/videos:ro
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).read()"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  pipeline1-supervisor:
+    build:
+      context: ./pipeline_1
+    image: vehicle-detector-pipeline1:local
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      CPK_SKIP_SETUP: "1"
+      VIDEO_DIR: /app/videos
+    command: ["bash", "run.sh"]
+    working_dir: /app/pipeline_1
+    user: "${PUID:-1000}:${PGID:-1000}"
+    gpus: all
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./docker-output:/app/output
+      - ./videos:/app/videos:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      pipeline1-api:
+        condition: service_healthy
+
+  pipeline2-worker:
+    build:
+      context: ./pipeline_2
+    image: vehicle-detector-pipeline2:local
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      CPK_SKIP_SETUP: "1"
+    command: ["python", "worker.py"]
+    working_dir: /app/pipeline_2
+    user: "${PUID:-1000}:${PGID:-1000}"
+    gpus: all
+    volumes:
+      - ./docker-output:/app/output
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./next.js
+    image: vehicle-detector-web:local
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      PIPELINE_URL: http://pipeline1-api:8000
+      SERVICE_URL: http://pipeline1-api:8000
+      SERVICE_WS_URL: ws://pipeline1-api:8000
+      VIDEO_DIR: /app/videos
+      PIPELINE_SNAPSHOT_ROOT: /app/output/snapshots
+      CACHE_DIR: /app/.cache/images
+    command: ["sh", "-c", "npm run db:migrate && npm start"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./docker-output:/app/output:ro
+      - ./videos:/app/videos:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      pipeline1-api:
+        condition: service_healthy
+
+volumes:
+  cpk-db-data:

@@ -79,6 +79,62 @@ production proposal, persistent recording/storage guidance, and measured
 capacity gates. That document is research, not an implemented Docker deployment
 or a camera-capacity guarantee.
 
+## Linux Docker pilot
+
+The root `docker-compose.yml` runs PostgreSQL, the Pipeline 1 API and DB
+supervisor, the Pipeline 2 worker, and the Next.js dashboard. This is an
+integration pilot, not a 50-camera benchmark or a 2,500-camera production
+deployment.
+
+On the Linux host, install Docker Engine, Docker Compose v2.30 or newer, the
+NVIDIA driver, and NVIDIA Container Toolkit. Clone with Git LFS and fetch model
+files before building. The first image build also needs internet access to
+install packages and bake the Pipeline 1 plate-detection/OCR model files into
+the image. Then run:
+
+```bash
+bash docker-env.sh init
+docker compose --env-file .env.docker up --build -d
+```
+
+The environment script generates database/session/service secrets locally,
+keeps them in the ignored `.env.docker`, and asks for the first admin password.
+For the requested test login, enter `admin123456`; the email is
+`admin@admin.com`. The bootstrap account is created only when the database has
+no users. The web port is bound to `127.0.0.1:3000` because this test password
+is weak and login rate limiting is disabled in this local Docker environment.
+Do not expose it to a LAN or the internet. Before doing so, change the
+credentials, enable `LOGIN_RATE_LIMIT_ENABLED=true`, and configure HTTPS and a
+secure session cookie.
+
+This Compose setup initializes a separate fresh PostgreSQL database; it does
+not import or modify the existing Windows/portable database. The PostgreSQL
+named volume survives container replacement. Snapshots, Pipeline 1 outputs,
+annotated recordings, and the Pipeline 1 stream configuration are stored in the
+isolated host `docker-output\` folder, leaving the existing `output\` data
+untouched. `videos\` is mounted read-only into Pipeline 1: add or replace a
+file there without rebuilding, then select its filename in Settings → Cameras
+and restart that stream. RTSP cameras remain outside Docker and must be
+reachable from the Docker network. To reach a host-side RTSP relay, use
+`host.docker.internal` (for example, `rtsp://host.docker.internal:8554/pakistan`). The separate
+`next.js\public\videos\stream.mp4` asset is not the active camera feed.
+
+Set `GEMINI_API_KEY` in the private `.env.docker` and recreate the `web`
+container if the AI assistant is needed; no API key is bundled. To stop the
+stack without deleting persistent data, run
+`docker compose --env-file .env.docker down` (do not add `-v`).
+
+Compose exposes all host GPUs to the inference services, but the current
+workers do not automatically distribute cameras across multiple GPUs. Pipeline
+1 has a hard assignment cap of 50 cameras per instance and starts a worker/model
+set per camera; the Docker API stream manager separately caps its active streams
+at 50. These are independent launch paths without a shared capacity scheduler,
+so do not treat the two limits as a combined 50-camera guarantee or run both at
+their limits concurrently. Pipeline 2 currently uses one database-wide worker
+lock. Adding GPUs or increasing the cap does not make this system support 2,500
+cameras. Capacity must be established with representative streams and target
+hardware.
+
 To test Pipeline 2 on an image:
 
    ```bat
@@ -125,7 +181,8 @@ the same event using its `event_id` and writes the merged JSON to
 Pipeline 1's configured maximum of 50 cameras is an assignment limit, not a
 measured capacity guarantee. The current supervisor starts a worker/model set
 per camera. Benchmark the actual camera resolution, frame rate, GPU, decoder,
-and storage before claiming a camera count or demo throughput.
+and storage before claiming a camera count or demo throughput. The Docker API
+stream cap is a separate safety guard and is not shared with the supervisor.
 
 Keep database files, model weights, and footage in their project locations.
 Keep credentials in private environment/config files, not in launch scripts or

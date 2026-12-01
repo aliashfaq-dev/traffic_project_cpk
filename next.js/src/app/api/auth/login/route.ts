@@ -14,6 +14,7 @@ const bodySchema = z.object({ email: z.string().trim().toLowerCase().email().max
 // 5 failures per IP+email and 30 per IP, each per 15 minutes. Successful logins clear the pair counter.
 const pairLimiter = createLimiter("login-pair", 5, 15 * 60_000);
 const ipLimiter = createLimiter("login-ip", 30, 15 * 60_000);
+const loginRateLimitEnabled = process.env.LOGIN_RATE_LIMIT_ENABLED?.toLowerCase() !== "false";
 
 const GENERIC_ERROR = "Incorrect email or password.";
 
@@ -26,12 +27,14 @@ export async function POST(request: Request) {
 
   const ip = clientIp(request);
   const pairKey = `${ip}|${email}`;
-  const blocked = [pairLimiter.peek(pairKey), ipLimiter.peek(ip)].find((state) => !state.allowed);
-  if (blocked) {
-    return NextResponse.json(
-      { error: "Too many failed attempts. Try again later." },
-      { status: 429, headers: { "Retry-After": String(blocked.retryAfterSeconds) } },
-    );
+  if (loginRateLimitEnabled) {
+    const blocked = [pairLimiter.peek(pairKey), ipLimiter.peek(ip)].find((state) => !state.allowed);
+    if (blocked) {
+      return NextResponse.json(
+        { error: "Too many failed attempts. Try again later." },
+        { status: 429, headers: { "Retry-After": String(blocked.retryAfterSeconds) } },
+      );
+    }
   }
 
   try {
@@ -49,8 +52,10 @@ export async function POST(request: Request) {
     const row = result.rows[0];
     const valid = row ? await verifyPassword(password, row.password_hash) : (await burnPasswordCheck(password), false);
     if (!row || !valid || !row.is_active) {
-      pairLimiter.hit(pairKey);
-      ipLimiter.hit(ip);
+      if (loginRateLimitEnabled) {
+        pairLimiter.hit(pairKey);
+        ipLimiter.hit(ip);
+      }
       return NextResponse.json({ error: GENERIC_ERROR }, { status: 401 });
     }
 

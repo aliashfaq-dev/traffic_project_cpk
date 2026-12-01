@@ -6,6 +6,7 @@
 **/.env.*
 !**/.env.example
 !**/.env.local.example
+!.env.docker.example
 pipeline_1/cameras.json
 pgsql/db_config.env
 pgsql/*.log
@@ -28,6 +29,7 @@ pipeline_2/test_images/*
 !pipeline_2/test_images/.gitkeep
 pipeline_1/tests/golden/*.json
 output/
+docker-output/
 pipeline_2/outputs/
 
 # Runtime data and caches

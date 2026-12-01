@@ -12,6 +12,7 @@ import config
 
 log = logging.getLogger("pipeline_2.worker")
 ANALYSIS_STAGES = ("color", "make_model", "damage")
+P2_VEHICLE_TYPES = ("car", "van", "pickup")
 
 POLL_SECONDS = max(0.1, float(os.getenv("PIPELINE2_POLL_SECONDS", "1")))
 LEASE_SECONDS = max(60, int(os.getenv("PIPELINE2_LEASE_SECONDS", "900")))
@@ -22,12 +23,15 @@ _CLAIM_EVENT_SQL = """
 WITH candidate AS (
     SELECT event_time, event_id
     FROM public.events
-    WHERE analysis_status = 'pending'
-       OR (
-           analysis_status = 'processing'
-           AND COALESCE(analysis_updated_at, created_at)
-               < now() - make_interval(secs => %s)
-       )
+    WHERE vehicle_type = ANY(%s)
+      AND (
+          analysis_status = 'pending'
+          OR (
+              analysis_status = 'processing'
+              AND COALESCE(analysis_updated_at, created_at)
+                  < now() - make_interval(secs => %s)
+          )
+      )
     ORDER BY created_at, event_time
     FOR UPDATE SKIP LOCKED
     LIMIT 1
@@ -60,17 +64,17 @@ def snapshot_path_for_event(camera_id: str, snapshot_vehicle: str) -> Path:
 def claim_next_event(connection: Any, row_factory: Any) -> Optional[Dict[str, Any]]:
     with connection.transaction():
         with connection.cursor(row_factory=row_factory) as cursor:
-            cursor.execute(_CLAIM_EVENT_SQL, (LEASE_SECONDS,))
+            cursor.execute(_CLAIM_EVENT_SQL, (list(P2_VEHICLE_TYPES), LEASE_SECONDS))
             return cursor.fetchone()
 
 
 def acquire_single_worker_lock(connection: Any) -> None:
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT pg_try_advisory_lock(hashtext(%s));",
+            "SELECT pg_try_advisory_lock(hashtext(%s)) AS acquired;",
             ("pipeline_2_event_worker",),
         )
-        if not cursor.fetchone()[0]:
+        if not cursor.fetchone()["acquired"]:
             raise RuntimeError("A Pipeline 2 event worker is already running for this database.")
 
 
@@ -143,7 +147,7 @@ def _persist_stage(
                 raise RuntimeError(
                     f"Event {event['event_id']} claim expired before {stage} could be saved"
                 )
-            return updated_at[0]
+            return updated_at["analysis_updated_at"]
 
 
 def _mark_already_analyzed(connection: Any, event: Dict[str, Any]) -> None:
