@@ -14,6 +14,7 @@ import type {
   DetectionStatistics,
   DistributionPoint,
   Page,
+  PlateOutcomeStatus,
   TimeSeriesPoint,
   Vehicle,
   VehicleType,
@@ -63,7 +64,22 @@ const DETECTION_COLUMNS = `
   v.plate_detection_confidence, v.vehicle_type, v.has_plate, v.plate_key, v.vehicle_key, v.s3_bucket,
   e.snapshot_vehicle, e.snapshot_number_plate, e.snapshot_context, e.context_key,
   v.analysis_status, v.make, v.model, v.colour,
+  e.plate_status,
+  e.analysis ->> 'make_confidence' AS make_confidence,
+  e.analysis ->> 'model_confidence' AS model_confidence,
+  e.analysis ->> 'color_confidence' AS color_confidence,
   c.name AS camera_name, c.location AS camera_location`;
+
+const PLATE_OUTCOME_STATUSES: PlateOutcomeStatus[] = [
+  "read",
+  "detected_unreadable",
+  "no_plate_found",
+  "not_assessable",
+];
+
+function isPlateOutcomeStatus(value: unknown): value is PlateOutcomeStatus {
+  return typeof value === "string" && PLATE_OUTCOME_STATUSES.includes(value as PlateOutcomeStatus);
+}
 
 export function rowToDetection(row: Row): Detection {
   const id = String(row.event_id);
@@ -79,13 +95,22 @@ export function rowToDetection(row: Row): Detection {
     typeof row.context_key === "string" ? row.context_key : null,
   );
   const makeModel = [row.make, row.model].filter((part) => typeof part === "string" && part.trim()).join(" ");
+  const hasPlate = Boolean(row.has_plate);
   return {
     id,
-    plate: row.has_plate ? String(row.number_plate ?? "") : "",
-    hasPlate: Boolean(row.has_plate),
+    plate: hasPlate ? String(row.number_plate ?? "") : "",
+    hasPlate,
+    plateStatus: isPlateOutcomeStatus(row.plate_status)
+      ? row.plate_status
+      : hasPlate
+        ? "read"
+        : "not_assessable",
     vehicleType: row.vehicle_type as VehicleType,
     make: makeModel || null,
     color: typeof row.colour === "string" && row.colour.trim() ? row.colour : null,
+    makeConfidence: toPercent(row.make_confidence),
+    modelConfidence: toPercent(row.model_confidence),
+    colorConfidence: toPercent(row.color_confidence),
     analysisStatus: row.analysis_status ? String(row.analysis_status) : null,
     cameraId: String(row.camera_id ?? ""),
     cameraName: String(row.camera_name || row.camera_id || "Unknown camera"),
@@ -292,6 +317,8 @@ export async function getFilteredSummary(filters: DetectionFilters): Promise<Fil
     van: 0,
     pickup: 0,
     bike: 0,
+    bus: 0,
+    truck: 0,
   };
   for (const row of typesRes.rows) {
     const key = String(row.vehicle_type) as VehicleType;
@@ -316,6 +343,7 @@ export async function getCameras(): Promise<Camera[]> {
         WHERE e.camera_id = c.camera_id AND e.event_time >= date_trunc('day', now())) AS detections_today
     FROM public.cameras c
     LEFT JOIN public.camera_status s ON s.camera_id = c.camera_id
+    WHERE c.is_active
     ORDER BY c.name`);
   const now = Date.now();
   return result.rows.map((row) => {
@@ -343,7 +371,13 @@ export async function getCameras(): Promise<Camera[]> {
       ...(hasLiveWorker
         ? {
             streamId: String(row.camera_id),
-            streamState: runtimeState === "running" ? "running" as const : runtimeState === "error" || runtimeState === "reconnecting" ? "error" as const : "stopped" as const,
+            streamState: runtimeState === "running"
+              ? "running" as const
+              : runtimeState === "reconnecting"
+                ? "reconnecting" as const
+                : runtimeState === "error"
+                  ? "error" as const
+                  : "stopped" as const,
             fps: asNumber(row.fps),
             streamError: typeof row.last_error === "string" ? row.last_error : null,
           }

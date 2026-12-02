@@ -43,4 +43,5 @@ def test_duplicate_event_is_treated_as_already_saved(monkeypatch):
     assert "ON CONFLICT DO NOTHING" in cursor.query
     assert "snapshot_context" in cursor.query
     assert cursor.params[6] == event["snapshot_context"]
+    assert cursor.params[15] == "not_assessable"
     assert cursor.params[-1] == event["context_key"]

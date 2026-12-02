@@ -1,15 +1,16 @@
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import {
   faCarSide,
+  faBus,
   faMotorcycle,
   faTaxi,
   faTruck,
   faTruckPickup,
   faVanShuttle,
 } from "@fortawesome/free-solid-svg-icons";
-import type { AppSettings, VehicleType } from "@/types";
+import type { AppSettings, PlateOutcomeStatus, VehicleType } from "@/types";
 
-export const VEHICLE_TYPES: VehicleType[] = ["car", "rickshaw", "htv", "van", "pickup", "bike"];
+export const VEHICLE_TYPES: VehicleType[] = ["car", "rickshaw", "htv", "van", "pickup", "bike", "bus", "truck"];
 
 export const VEHICLE_TYPE_LABELS: Record<VehicleType, string> = {
   car: "Car",
@@ -18,6 +19,15 @@ export const VEHICLE_TYPE_LABELS: Record<VehicleType, string> = {
   van: "Van",
   pickup: "Pickup",
   bike: "Bike",
+  bus: "Bus",
+  truck: "Truck",
+};
+
+export const PLATE_OUTCOME_LABELS: Record<PlateOutcomeStatus, string> = {
+  read: "Read",
+  detected_unreadable: "Detected, unreadable",
+  no_plate_found: "No plate detected",
+  not_assessable: "Not assessable",
 };
 
 export function isVehicleType(value: unknown): value is VehicleType {
@@ -31,6 +41,8 @@ export const VEHICLE_TYPE_ICONS: Record<VehicleType, IconDefinition> = {
   van: faVanShuttle,
   pickup: faTruckPickup,
   bike: faMotorcycle,
+  bus: faBus,
+  truck: faTruck,
 };
 
 /** Chart colors reference CSS variables so the theme stays in tokens.css. */
@@ -49,6 +61,8 @@ export const VEHICLE_TYPE_COLORS: Record<VehicleType, string> = {
   van: "#C5CCF0",
   pickup: "#475569",
   bike: "#94A3B8",
+  bus: "#0F766E",
+  truck: "#B45309",
 };
 
 export const PAGE_SIZE = 10;

@@ -23,9 +23,7 @@ import { formatDateTime } from "@/lib/utils";
 import { SettingsSection } from "./SettingsSection";
 
 const PLATE_FORMATS: Array<{ value: PlateFormat; label: string }> = [
-  { value: "PAKISTAN", label: "Pakistan" },
   { value: "GENERAL", label: "General" },
-  { value: "UK", label: "UK" },
 ];
 
 interface NewStreamDraft {
@@ -49,7 +47,7 @@ const EMPTY_DRAFT: NewStreamDraft = {
   file: "",
   url: "",
   loop: true,
-  plate_format: "PAKISTAN",
+  plate_format: "GENERAL",
 };
 
 function slugifyId(value: string): string {
@@ -122,12 +120,17 @@ export function CameraSettings({
 
   useEffect(() => {
     void loadStreams();
+    const refreshAfterCameraRemoval = () => void loadStreams();
+    window.addEventListener("cpk:cameras-removed", refreshAfterCameraRemoval);
     const timer = window.setInterval(() => {
       if (!document.hidden) {
         void loadStreams();
       }
     }, 3_000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("cpk:cameras-removed", refreshAfterCameraRemoval);
+    };
   }, [loadStreams]);
 
   const openCreateModal = async () => {
@@ -233,7 +236,7 @@ export function CameraSettings({
     <div className="space-y-8">
       <SettingsSection
         title="Standalone test streams"
-        description="Manual test workers controlled by the local service. Production camera RTSP assignments are managed above in PostgreSQL."
+        description="Manual test workers controlled by the local service. Production camera RTSP assignments are managed above in PostgreSQL. Plate recognition currently supports General format only."
       >
         {isAdmin && (
           <div className="flex justify-end">
@@ -301,7 +304,7 @@ export function CameraSettings({
                       </td>
                       <td className="px-4 py-3">
                         <Badge
-                          tone={state === "running" ? "success" : state === "error" ? "danger" : "neutral"}
+                          tone={state === "running" ? "success" : state === "starting" ? "warning" : state === "error" ? "danger" : "neutral"}
                           dot
                         >
                           {state}
@@ -329,7 +332,7 @@ export function CameraSettings({
                               size="sm"
                               variant="secondary"
                               icon={faPlay}
-                              disabled={busy || state === "running"}
+                              disabled={busy || state === "running" || state === "starting"}
                               aria-label={`Start ${stream.name}`}
                               onClick={() => void runAction(stream.id, "start")}
                             >

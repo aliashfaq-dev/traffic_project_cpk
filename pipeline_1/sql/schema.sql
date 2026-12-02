@@ -94,13 +94,15 @@ CREATE TABLE IF NOT EXISTS events (
   camera_id                   TEXT        NOT NULL,
   event_time                  TIMESTAMPTZ NOT NULL,
   event_date                  DATE        NOT NULL,
-  vehicle_type                TEXT        NOT NULL CHECK (vehicle_type IN ('car', 'rickshaw', 'htv', 'van', 'pickup', 'bike')),
+  vehicle_type                TEXT        NOT NULL CHECK (vehicle_type IN ('car', 'rickshaw', 'htv', 'van', 'pickup', 'bike', 'bus', 'truck')),
   number_plate                TEXT,
   number_plate_confidence     REAL,
   plate_detection_confidence  REAL,
   snapshot_vehicle            TEXT        NOT NULL,
   snapshot_number_plate       TEXT,
   snapshot_context            TEXT,
+  plate_status                TEXT        NOT NULL DEFAULT 'not_assessable'
+                                           CHECK (plate_status IN ('read', 'detected_unreadable', 'no_plate_found', 'not_assessable')),
   storage                     TEXT        NOT NULL DEFAULT 'local' CHECK (storage IN ('local', 's3')),
   s3_bucket                   TEXT,
   vehicle_key                 TEXT,
@@ -127,7 +129,14 @@ CREATE TABLE IF NOT EXISTS events (
 
 ALTER TABLE events ADD COLUMN IF NOT EXISTS analysis_stage TEXT NOT NULL DEFAULT 'pending';
 ALTER TABLE events ADD COLUMN IF NOT EXISTS snapshot_context TEXT;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS plate_status TEXT NOT NULL DEFAULT 'not_assessable';
 ALTER TABLE events ADD COLUMN IF NOT EXISTS context_key TEXT;
+ALTER TABLE events DROP CONSTRAINT IF EXISTS events_vehicle_type_check;
+ALTER TABLE events ADD CONSTRAINT events_vehicle_type_check
+  CHECK (vehicle_type IN ('car', 'rickshaw', 'htv', 'van', 'pickup', 'bike', 'bus', 'truck'));
+ALTER TABLE events DROP CONSTRAINT IF EXISTS events_plate_status_check;
+ALTER TABLE events ADD CONSTRAINT events_plate_status_check
+  CHECK (plate_status IN ('read', 'detected_unreadable', 'no_plate_found', 'not_assessable'));
 ALTER TABLE events DROP CONSTRAINT IF EXISTS events_analysis_stage_check;
 ALTER TABLE events ADD CONSTRAINT events_analysis_stage_check
   CHECK (analysis_stage IN ('pending', 'color', 'make_model', 'damage'));
@@ -205,7 +214,7 @@ SELECT
   e.event_id, e.event_time, e.camera_id, e.number_plate,
   e.number_plate_confidence, e.plate_detection_confidence, e.vehicle_type, e.has_plate,
   e.plate_key, e.vehicle_key, e.s3_bucket, e.run_id, e.analysis_status,
-  e.make, e.model, e.colour, e.storage, e.damage, e.analysis_stage
+  e.make, e.model, e.colour, e.storage, e.damage, e.analysis_stage, e.plate_status
 FROM events e;
 
 -- 9. Optional trigram search on plates (needs pg_trgm; skipped silently if unavailable)

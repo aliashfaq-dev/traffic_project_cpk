@@ -23,7 +23,7 @@ const JPEG_MID = Buffer.from(
   "base64",
 );
 
-const VEHICLE_TYPES = ["car", "rickshaw", "htv", "van", "pickup", "bike"];
+const VEHICLE_TYPES = ["car", "rickshaw", "htv", "van", "pickup", "bike", "bus", "truck"];
 const SAMPLE_PLATES = ["BKL-2847", "ARZ-9013", "KTN-5526", "KDL-3092", "TKA-9132", "AXM-7342"];
 
 /** @type {Map<string, any>} */

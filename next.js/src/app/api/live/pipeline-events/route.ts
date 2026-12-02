@@ -36,6 +36,9 @@ function toDetection(raw: Record<string, unknown>): Detection | null {
   const type = typeof raw.vehicle_type === "string" ? raw.vehicle_type.toLowerCase() : "";
   if (!id || !isVehicleType(type)) return null;
   const plate = typeof raw.number_plate === "string" ? raw.number_plate.trim() : "";
+  const validPlateStatuses = ["read", "detected_unreadable", "no_plate_found", "not_assessable"] as const;
+  const plateStatus = validPlateStatuses.find((status) => status === raw.plate_status)
+    ?? (plate ? "read" : "not_assessable");
   const rawConf = Number(raw.number_plate_confidence ?? 0);
   const confidence = Number.isFinite(rawConf) ? (rawConf <= 1 ? rawConf * 100 : rawConf) : 0;
   const rawDetConf = raw.plate_detection_confidence === null || raw.plate_detection_confidence === undefined ? null : Number(raw.plate_detection_confidence);
@@ -55,9 +58,13 @@ function toDetection(raw: Record<string, unknown>): Detection | null {
     id,
     plate,
     hasPlate: plate.length > 0,
+    plateStatus,
     vehicleType: type,
     make: null,
     color: null,
+    makeConfidence: null,
+    modelConfidence: null,
+    colorConfidence: null,
     analysisStatus: null,
     cameraId,
     cameraName: cameraId || "Unknown camera",

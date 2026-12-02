@@ -68,8 +68,14 @@ function CameraFeedComponent({ camera, active = true, fill = false }: CameraFeed
       : undefined;
 
   const badgeLabel = hasPipelineStream
-    ? streamState === "running"
-      ? `RUNNING${camera.fps ? ` · ${camera.fps.toFixed(1)} FPS` : ""}`
+    ? streamState === "starting"
+      ? "STARTING"
+      : streamState === "reconnecting"
+        ? "RECONNECTING"
+      : streamState === "running"
+      ? camera.fps
+        ? `LIVE · DET ${camera.fps.toFixed(1)} FPS`
+        : "LIVE PREVIEW"
       : streamState === "error"
         ? "ERROR"
         : "STOPPED"
@@ -80,7 +86,11 @@ function CameraFeedComponent({ camera, active = true, fill = false }: CameraFeed
         : "NO STREAM";
 
   const badgeTone = hasPipelineStream
-    ? streamState === "running"
+    ? streamState === "starting"
+      ? "bg-warning text-white"
+      : streamState === "reconnecting"
+        ? "bg-warning text-white"
+      : streamState === "running"
       ? "bg-success text-white"
       : streamState === "error"
         ? "bg-danger text-white"
@@ -95,7 +105,7 @@ function CameraFeedComponent({ camera, active = true, fill = false }: CameraFeed
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={mjpegSrc}
-          alt={`${camera.name} annotated live stream`}
+          alt={`${camera.name} live preview`}
           onError={scheduleReconnect}
           className="absolute inset-0 h-full w-full object-contain"
         />
@@ -110,7 +120,11 @@ function CameraFeedComponent({ camera, active = true, fill = false }: CameraFeed
           <FontAwesomeIcon
             icon={
               hasPipelineStream
-                ? streamState === "error"
+                ? streamState === "starting"
+                  ? faPause
+                  : streamState === "reconnecting"
+                    ? faPause
+                  : streamState === "error"
                   ? faCircleExclamation
                   : !active || !visible
                     ? faPause
@@ -127,7 +141,13 @@ function CameraFeedComponent({ camera, active = true, fill = false }: CameraFeed
                 ? "Preview paused while hidden"
                 : streamState === "error"
                   ? camera.streamError || "Stream error"
-                  : "Stream stopped"
+                  : streamState === "starting"
+                    ? camera.streamError || "Worker starting; waiting for the first video frame"
+                    : streamState === "reconnecting"
+                      ? camera.streamError || "Reconnecting to the camera stream"
+                        : streamState === "stopped"
+                          ? "Stream stopped"
+                          : "Pipeline started, but no video frames are arriving"
               : camera.status === "offline"
                 ? "Camera offline"
                 : "No pipeline stream assigned"}

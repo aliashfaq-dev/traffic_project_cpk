@@ -30,15 +30,16 @@ class PipelineConfig:
     rtsp_url: str = ""
     node_id: str = "A"
 
-    # Vehicle Detector & ByteTrack Tracker (Thresholds preserved)
-    vehicle_model_name: str = "yolo11m.pt"
-    vehicle_conf_thresh: float = 0.30
-    vehicle_imgsz: int = 960
+    # Vehicle detector and ByteTrack tracker
+    vehicle_model_name: str = "yolo11n.pt"
+    vehicle_conf_thresh: float = 0.15
+    vehicle_imgsz: int = 640
+    vehicle_inference_interval: int = 2
     vehicle_half_precision: bool = True
     vehicle_classes: List[int] = field(default_factory=lambda: [2, 3, 5, 7])  # car, motorcycle, bus, truck
 
     # Vehicle Type Classification
-    vehicle_weights: str = "yolo11m.pt"  # custom model with class names
+    vehicle_weights: str = "yolo11n.pt"  # custom model with class names
     ignore_classes: List[str] = field(default_factory=lambda: ["other"])  # class names to drop
     conf_per_class: Dict[str, float] = field(default_factory=dict)  # optional per-class conf override
 
@@ -55,19 +56,19 @@ class PipelineConfig:
     enable_smart_gating: bool = True
     min_vehicle_width: int = 40
     min_vehicle_height: int = 35
-    min_readable_vehicle_area: float = 2500.0
+    min_readable_vehicle_area: float = 1600.0
     roi_top_cutoff_ratio: float = 0.0
     roi_polygon: Optional[List[List[int]]] = None
 
     # FastALPR License Plate Detection & OCR
-    alpr_detector_model: str = "yolo-v9-s-608-license-plate-end2end"
+    alpr_detector_model: str = "yolo-v9-t-384-license-plate-end2end"
     alpr_detector_conf_thresh: float = 0.35
-    alpr_ocr_model: str = "cct-s-v2-global-model"
-    alpr_frame_interval: int = 3
+    alpr_ocr_model: str = "cct-xs-v2-global-model"
+    alpr_frame_interval: int = 8
     alpr_on_crops: bool = True
     alpr_crop_min_width: int = 608
     # Cap on vehicle crops read per ALPR pass; 0 = unlimited. Set by the CPU 'light' profile.
-    alpr_max_tracks_per_pass: int = 0
+    alpr_max_tracks_per_pass: int = 1
 
     # Plate Formatting & Consensus
     plate_format: str = "GENERAL"
@@ -81,8 +82,8 @@ class PipelineConfig:
     collect_plate_data: bool = True
 
     # Single Detection, Stitching & Emission
-    min_track_frames: int = 6
-    max_disappeared_frames: int = 45
+    min_track_frames: int = 3
+    max_disappeared_frames: int = 12
     min_confident_plate_conf: float = 0.70
     duplicate_plate_window_sec: float = 60.0
     fuzzy_plate_max_distance: int = 2
@@ -110,13 +111,14 @@ class PipelineConfig:
     no_local_snapshots: bool = False
 
     # Preview & Video Output
-    show_preview: bool = True
-    preview_interval: int = 2
-    preview_max_width: int = 960
-    preview_max_height: int = 540
-    preview_jpeg_quality: int = 70
+    show_preview: bool = False
+    preview_interval: int = 4
+    preview_max_width: int = 640
+    preview_max_height: int = 360
+    preview_jpeg_quality: int = 55
+    snapshot_max_width: int = 1280
     sync_realtime: bool = False
-    save_video: bool = True
+    save_video: bool = False
     keep_output: bool = False
     convert_h264: bool = True
 

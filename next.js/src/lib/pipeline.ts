@@ -16,7 +16,7 @@ export const streamIdSchema = z
   .trim()
   .regex(STREAM_ID_REGEX, "Stream ID must be 1–64 characters of letters, numbers, '.', '_' or '-'.");
 
-export const plateFormatSchema = z.enum(["GENERAL", "UK", "PAKISTAN"]);
+export const plateFormatSchema = z.literal("GENERAL");
 
 export const safeVideoFileSchema = z
   .string()
@@ -95,7 +95,7 @@ export function maskRtspUrl(raw: string | null | undefined): string | undefined 
 }
 
 function normalizeState(value: unknown): StreamState {
-  if (value === "running" || value === "stopped" || value === "error") return value;
+  if (value === "starting" || value === "running" || value === "reconnecting" || value === "stopped" || value === "error") return value;
   return "stopped";
 }
 

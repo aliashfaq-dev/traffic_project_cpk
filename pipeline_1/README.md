@@ -38,9 +38,21 @@ Vehicle snapshots are stored in one shared folder:
 ..\output\snapshots\
 ```
 
-For each event, Pipeline 1 writes a cropped vehicle image and a full-frame context image with the vehicle bounding box (`context_<event_id>.jpg`); it also writes a plate crop when available. Their basenames are recorded in camera-tagged files at the output root, for example `events_<camera_id>.json`, `events_<camera_id>.jsonl`, and `outbox_<camera_id>.jsonl`. Pipeline 2 merges each analysis into `..\output\events\<event_id>.json`.
+For each event, Pipeline 1 writes a cropped vehicle image and a context image with the vehicle bounding box (`context_<event_id>.jpg`), downscaled to at most 1280 pixels wide; it also writes a plate crop when available. Their basenames are recorded in camera-tagged files at the output root, for example `events_<camera_id>.json`, `events_<camera_id>.jsonl`, and `outbox_<camera_id>.jsonl`. Pipeline 2 merges each analysis into `..\output\events\<event_id>.json`.
 
-Annotated video recording remains available but is controlled per camera by `cameras.save_annotated_video`. It defaults to `FALSE`; when enabled, camera-tagged annotated recordings go directly under `..\output\`. No raw continuous recording is enabled by this setting. WebSocket frames are full source resolution at up to 20 FPS, and vehicle events can include `vehicle_crop_jpeg_base64`.
+Each event records a plate outcome: `read`, `detected_unreadable`, `no_plate_found`, or `not_assessable`. `no_plate_found` means the detector found no plate in adequately captured analyzed frames; it does not prove that the vehicle has no plate. Pipeline 2's make, model, and colour confidence values are model scores, not calibrated accuracy guarantees. Tint classification is not currently implemented and requires representative labeled data before it can be evaluated or trained.
+
+Annotated video recording remains available but is controlled per camera by `cameras.save_annotated_video`. It defaults to `FALSE`; when enabled, camera-tagged annotated recordings go directly under `..\output\`. No raw continuous recording is enabled by this setting. Live Camera preview defaults to 5 FPS, at most 640 pixels wide, and JPEG quality 55; each browser client keeps only its newest pending frame. The CPU-only `auto` profile uses YOLO nano at 640-pixel inference size, runs vehicle detection every second input frame, and runs the tiny ALPR detector/OCR on up to one vehicle every eight input frames. RTSP workers skip redundant annotated-frame rendering because the raw preview thread handles the display. Snapshot writes already use a background worker; event emission waits for queued files before publishing their paths. If a worker stops delivering frames, the service displays a reconnecting state and retries with bounded backoff before reporting a final failure. Actual preview latency/FPS depend on camera encoding, network, browser, and host; detector boxes update only as fast as inference runs. Persistent event rows are finalized after a track ends so plate reads can be combined across frames. Vehicle event images remain full-resolution PNG snapshots and events can include `vehicle_crop_jpeg_base64`.
+
+### Recommended CPU settings
+
+For a CPU-only laptop, use the `light` profile with one PyTorch thread per camera worker. The defaults are already tuned for this profile; a standalone launch can make them explicit:
+
+```powershell
+python run.py --source "rtsp://<camera-url>" --perf-profile light --vehicle-weights yolo11n.pt --imgsz 640 --vehicle-conf 0.15 --detect-every 2 --alpr-interval 8 --cpu-threads 1 --no-preview --no-save-video
+```
+
+Use `--preview` to enable the local preview, or raise `--preview-fps` / `--preview-width` if the browser can sustain more. `--detect-every 1` restores per-frame detection if vehicles are too brief or moving quickly; `--imgsz 416` is a faster option but can reduce detections of distant/small vehicles. `--save-video` opts into annotated recording. The vehicle model threshold is kept at 0.15 to recover lower-confidence vehicle boxes; increase it gradually if false positives become excessive.
 
 The bundled MP4 test footage and its footage-dependent integration test have been removed. RTSP ingest and DB-controlled annotated recording remain available.
 

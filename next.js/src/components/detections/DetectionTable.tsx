@@ -5,7 +5,7 @@ import { faEye, faSort, faSortDown, faSortUp } from "@fortawesome/free-solid-svg
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { Detection, DetectionSortKey, SortDirection } from "@/types";
 import { Button } from "@/components/ui/Button";
-import { VEHICLE_TYPE_LABELS } from "@/lib/constants";
+import { PLATE_OUTCOME_LABELS, VEHICLE_TYPE_LABELS } from "@/lib/constants";
 import { cn, formatDateTime } from "@/lib/utils";
 import { ConfidenceCell } from "./ConfidenceCell";
 import { PlateTag } from "./PlateTag";
@@ -71,7 +71,7 @@ function Plate({ detection, priority, compact }: { detection: Detection; priorit
       {detection.hasPlate && detection.plate ? (
         <PlateTag plate={detection.plate} />
       ) : (
-        <span className="text-xs text-muted">No plate read</span>
+        <span className="text-xs text-muted">{PLATE_OUTCOME_LABELS[detection.plateStatus]}</span>
       )}
     </div>
   );
@@ -125,7 +125,7 @@ function DetectionTableComponent({
             </tr>
           ) : (
             detections.map((d, index) => {
-              const priority = index < 8;
+              const priority = index < 3;
               const hasRealLocation = Boolean(d.location && d.location !== "Location unavailable");
               return (
                 <tr

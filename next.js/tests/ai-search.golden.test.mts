@@ -31,7 +31,7 @@ const SAMPLE_CAMERAS: CameraRef[] = [
 const FIXED_NOW = new Date("2026-11-26T15:00:00.000Z"); // 20:00:00+05:00 PKT
 
 const GOLDEN_RESPONSES: Record<string, unknown> = {
-  // 1-6: Six vehicle types in English & Roman Urdu
+  // Vehicle types in English & Roman Urdu
   "white cars today": {
     intent: "search",
     language: "en",
@@ -278,7 +278,7 @@ test("system prompt embeds Asia/Karachi (+05:00) timestamp, camera list, and bou
   assert.match(prompt, /2026-11-26T20:00:00\+05:00/);
   assert.match(prompt, /Asia\/Karachi/);
   assert.match(prompt, /CAM-00001 \(Karsaz Junction/);
-  assert.match(prompt, /car, rickshaw, htv, van, pickup, bike/);
+  assert.match(prompt, /car, rickshaw, htv, van, pickup, bike, bus, truck/);
 });
 
 test("24 golden English & Roman Urdu queries produce valid filters and safe parameterized SQL", () => {
@@ -381,7 +381,7 @@ test("prompt injection asking for app_users never queries app_users and yields n
   assert.equal(plan.whereClause, "");
 });
 
-test("rejects invalid vehicle_type outside the 6 pipeline classes (case 29 & 30)", () => {
+test("rejects invalid vehicle_type outside the pipeline classes", () => {
   assert.throws(
     () =>
       validateAndNormalizeAiFilters({
@@ -392,16 +392,19 @@ test("rejects invalid vehicle_type outside the 6 pipeline classes (case 29 & 30)
       }),
     AiFilterValidationError,
   );
-  assert.throws(
-    () =>
-      validateAndNormalizeAiFilters({
-        intent: "search",
-        language: "en",
-        follow_up: false,
-        vehicle_type: ["bus"],
-      }),
-    AiFilterValidationError,
-  );
+});
+
+test("accepts distinct bus and truck vehicle filters", () => {
+  const filters = validateAndNormalizeAiFilters({
+    intent: "search",
+    language: "en",
+    follow_up: false,
+    vehicle_type: ["bus", "truck"],
+  });
+  const plan = buildParameterizedSearchPlan(filters, { pgTrgm: true });
+
+  assert.deepEqual(filters.vehicleTypes, ["bus", "truck"]);
+  assertSafeParameterizedSql(plan.rowsSql.text, plan.rowsSql.params);
 });
 
 test("rejects inverted date range (from > to) and >1-year date range (cases 31 & 32)", () => {

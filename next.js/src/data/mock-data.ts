@@ -21,7 +21,7 @@ export const mockCameras: Camera[] = [
   { id: "CAM-02", name: "Clifton Bridge", location: "Do Talwar, Clifton", status: "online", lastActivity: new Date(BASE_TIME - 2 * MINUTE).toISOString(), detectionsToday: 187 },
 ];
 
-const TYPES: VehicleType[] = ["car", "rickshaw", "htv", "van", "pickup", "bike"];
+const TYPES: VehicleType[] = ["car", "rickshaw", "htv", "van", "pickup", "bike", "bus", "truck"];
 const PLATES = ["BKL-2847", "ARZ-9013", "KTN-5526", "KDL-3092", "TKA-9132", "AXM-7342"];
 
 export function buildMockDetections(count = 24): Detection[] {
@@ -33,9 +33,13 @@ export function buildMockDetections(count = 24): Detection[] {
       id: `MOCK-${9000 - index}`,
       plate: hasPlate ? PLATES[Math.floor(rand() * PLATES.length)] : "",
       hasPlate,
+      plateStatus: hasPlate ? "read" : "not_assessable",
       vehicleType: TYPES[Math.floor(rand() * TYPES.length)],
       make: null,
       color: null,
+      makeConfidence: null,
+      modelConfidence: null,
+      colorConfidence: null,
       analysisStatus: null,
       cameraId: camera.id,
       cameraName: camera.name,

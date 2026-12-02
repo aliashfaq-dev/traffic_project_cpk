@@ -21,7 +21,7 @@ export function FullscreenCameraModal({ camera, detections, showOverlay, onClose
           <div className="flex items-center gap-2">
             <p className="truncate text-sm font-semibold">{camera.name}</p>
             {camera.streamId && state && (
-              <Badge tone={state === "running" ? "success" : state === "error" ? "danger" : "neutral"} dot>
+              <Badge tone={state === "running" ? "success" : state === "starting" || state === "reconnecting" ? "warning" : state === "error" ? "danger" : "neutral"} dot>
                 {state}{camera.fps ? ` · ${camera.fps.toFixed(1)} fps` : ""}
               </Badge>
             )}

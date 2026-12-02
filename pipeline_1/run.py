@@ -123,16 +123,19 @@ def parse_args():
         help="Directory for events, snapshots, and crops (defaults to the shared workspace output folder).",
     )
     parser.add_argument("--output-video", type=str, default=None, help="Path for the annotated video.")
-    parser.add_argument("--vehicle-conf", type=float, default=0.30)
-    parser.add_argument("--vehicle-weights", type=str, default=None, help="Vehicle detection model (custom .pt or .engine); defaults to yolo11m.pt, or yolo11n.pt on the CPU 'light' profile")
+    parser.add_argument("--vehicle-conf", type=float, default=0.15)
+    parser.add_argument("--vehicle-weights", type=str, default=None, help="Vehicle detection model (custom .pt or .engine); defaults to yolo11n.pt")
+    parser.add_argument("--imgsz", type=int, default=None, help="YOLO inference size (defaults to 640 on CPU).")
+    parser.add_argument("--detect-every", type=int, default=None, help="Run YOLO every N input frames (defaults to 2 on CPU).")
+    parser.add_argument("--cpu-threads", type=int, default=1, help="PyTorch CPU threads per worker (default: 1).")
     parser.add_argument("--ignore-classes", type=str, default="other", help="Comma-separated class names to ignore (default: 'other')")
     parser.add_argument("--conf-per-class", type=str, default="", help="Optional per-class conf overrides, e.g. 'car:0.25,truck:0.35'")
-    parser.add_argument("--alpr-interval", type=int, default=3)
+    parser.add_argument("--alpr-interval", type=int, default=8)
     parser.add_argument("--alpr-on-crops", action="store_true", default=True)
     parser.add_argument("--full-frame-alpr", dest="alpr_on_crops", action="store_false")
-    parser.add_argument("--min-track-frames", type=int, default=6)
-    parser.add_argument("--disappeared-frames", type=int, default=45)
-    parser.add_argument("--min-area", type=float, default=2500.0)
+    parser.add_argument("--min-track-frames", type=int, default=3)
+    parser.add_argument("--disappeared-frames", type=int, default=12)
+    parser.add_argument("--min-area", type=float, default=1600.0)
     parser.add_argument("--partial-plate-policy", type=str, choices=["drop", "keep_low_conf"], default="keep_low_conf")
     parser.add_argument("--no-plate-data", dest="collect_plate_data", action="store_false", default=True)
     parser.add_argument("--keep-output", action="store_true", default=False, help="Keep existing output/ directory.")
@@ -148,9 +151,9 @@ def parse_args():
     parser.add_argument("--replay-outbox", action="store_true", default=False, help="Replay failed events from this camera's outbox at run start.")
     parser.add_argument("--no-local-snapshots", action="store_true", default=False, help="Delete local snapshots after successful S3 upload + DB insert.")
     parser.add_argument("--no-plate-boxes", dest="draw_plate_boxes", action="store_false", default=True)
-    parser.add_argument("--preview", action="store_true", default=True)
+    parser.add_argument("--preview", action="store_true", default=False)
     parser.add_argument("--no-preview", dest="preview", action="store_false")
-    parser.add_argument("--save-video", action="store_true", default=True)
+    parser.add_argument("--save-video", action="store_true", default=False)
     parser.add_argument("--no-save-video", dest="save_video", action="store_false")
     parser.add_argument("--sync-realtime", action="store_true", default=False)
     parser.add_argument("--enforce-regex", action="store_true", default=False)
@@ -170,8 +173,9 @@ def parse_args():
     # Service relay args
     parser.add_argument("--relay-url", type=str, default=os.environ.get("PIPELINE_RELAY_URL"), help="Internal WebSocket relay URL")
     parser.add_argument("--stream-id", type=str, default=os.environ.get("PIPELINE_STREAM_ID"), help="Stream ID for service relay")
-    parser.add_argument("--preview-fps", type=int, default=10, help="Preview frame rate for relay (default: 10)")
+    parser.add_argument("--preview-fps", type=int, default=5, help="Preview frame rate for relay (default: 5)")
     parser.add_argument("--preview-width", type=int, default=640, help="Preview frame width for relay (default: 640)")
+    parser.add_argument("--preview-quality", type=int, default=55, help="Preview JPEG quality, 0-100 (default: 55)")
     parser.add_argument("--require-relay", action="store_true", help="Fail worker startup if the service relay is unavailable")
     return parser.parse_args()
 
@@ -232,7 +236,7 @@ def main() -> None:
 
     # Env defaults for source, weights, plate_format, perf_profile
     video_source = args.source
-    vehicle_weights = args.vehicle_weights or "yolo11m.pt"
+    vehicle_weights = args.vehicle_weights or "yolo11n.pt"
     plate_format = args.plate_format or "GENERAL"
     perf_profile = args.perf_profile or "auto"
 
@@ -249,27 +253,27 @@ def main() -> None:
 
     # Apply light profile settings (CPU-friendly)
     alpr_interval = args.alpr_interval
-    vehicle_imgsz = 960
+    vehicle_imgsz = args.imgsz or 960
+    detect_interval = args.detect_every or 1
     alpr_max_per_pass = 0  # unlimited (GPU/full profile)
     if perf_profile == "light":
-        # On a CPU-only box the vehicle detector is the dominant cost, so the default
-        # yolo11m is far too heavy (1.0-1.6 s/frame on a 2-core laptop). Fall back to the
-        # nano model unless the operator pinned --vehicle-weights explicitly.
-        if args.vehicle_weights is None and vehicle_weights == "yolo11m.pt":
-            vehicle_weights = "yolo11n.pt"
-        alpr_interval = max(args.alpr_interval, 5)  # Less frequent ALPR
-        alpr_max_per_pass = 3  # Only read the 3 most promising tracks each pass
-        vehicle_imgsz = 640  # Smaller inference size
-        # Use every core available; the default (2) leaves a 4-thread laptop half idle.
+        alpr_interval = max(args.alpr_interval, 8)
+        alpr_max_per_pass = 1
+        vehicle_imgsz = args.imgsz or 640
+        detect_interval = args.detect_every or 2
         try:
             import torch
-            cpu_threads = os.cpu_count() or 2
-            if torch.get_num_threads() < cpu_threads:
-                torch.set_num_threads(cpu_threads)
+
+            cpu_threads = max(1, min(args.cpu_threads, os.cpu_count() or 1))
+            torch.set_num_threads(cpu_threads)
+            try:
+                torch.set_num_interop_threads(1)
+            except RuntimeError:
+                pass
             print(f"[PERF] Torch threads: {torch.get_num_threads()}")
         except Exception:
             pass
-        print(f"[PERF] Light profile: alpr_interval={alpr_interval}, vehicle_imgsz={vehicle_imgsz}, weights={vehicle_weights}, alpr_tracks_per_pass={alpr_max_per_pass}")
+        print(f"[PERF] Light profile: detect_every={detect_interval}, alpr_interval={alpr_interval}, vehicle_imgsz={vehicle_imgsz}, weights={vehicle_weights}, alpr_tracks_per_pass={alpr_max_per_pass}")
 
     if not Path(vehicle_weights).is_absolute():
         model_in_models = models_dir / vehicle_weights
@@ -292,6 +296,8 @@ def main() -> None:
         node_id=args.node_id,
         plate_format=plate_format,
         vehicle_conf_thresh=args.vehicle_conf,
+        vehicle_imgsz=vehicle_imgsz,
+        vehicle_inference_interval=detect_interval,
         vehicle_weights=vehicle_weights,
         ignore_classes=ignore_classes,
         conf_per_class=conf_per_class,
@@ -364,6 +370,7 @@ def main() -> None:
         stream_id=args.stream_id,
         preview_fps=args.preview_fps,
         preview_width=args.preview_width,
+        preview_quality=args.preview_quality,
         require_relay=args.require_relay,
         require_database=args.require_database,
     )

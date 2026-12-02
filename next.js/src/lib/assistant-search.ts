@@ -3,156 +3,41 @@ import {
   AI_VEHICLE_TYPES,
   AiFilterValidationError,
   buildAppliedFilterChips,
-  buildGeminiSystemPrompt,
   buildParameterizedSearchPlan,
-  GEMINI_FILTER_RESPONSE_SCHEMA,
   hasSubstantiveFilter,
   normalizeQuestionCacheKey,
   toHistoryWire,
   validateAndNormalizeAiFilters,
   type AiVehicleType,
-  type CameraRef,
   type RawAiFilter,
   type ValidatedAiFilters,
 } from "@/lib/ai-search-core";
 import type { AssistantGroupRow, AssistantReply } from "@/lib/assistant";
 import { getCameras, rowToDetection } from "@/lib/data-service";
+import { getGeminiUnavailableMessage } from "@/lib/gemini-error";
 import {
-  getGeminiUnavailableMessage,
-  shouldRetryGeminiFailure,
-  type GeminiFailureReason,
-} from "@/lib/gemini-error";
+  GeminiUnavailableError,
+  httpGeminiClient,
+  type GeminiFilterClient,
+} from "@/lib/gemini-client";
+import { extractLocalAssistantFilters } from "@/lib/local-assistant-fallback";
 import { query } from "@/lib/db";
 
 /**
  * Gemini AI-only search orchestrator (server-only).
  *
- * - Uses `GeminiFilterClient` (real HTTP Gemini with a 30s timeout and transient-only retries;
- *   swappable with a fake client in deterministic tests).
+ * - Uses Gemini for extraction and a bounded local parser if the provider is unavailable.
  * - Caches normalized `(question + last3History) -> ValidatedAiFilters` for 5 minutes.
  * - Caches `(canonical ValidatedAiFilters + pgTrgm) -> AssistantReply` for 30 seconds.
  * - Runs independent SQL count, group, and row queries in parallel (`Promise.all`).
  */
 
-const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
-const GEMINI_TIMEOUT_MS = 30_000;
 const QUESTION_CACHE_TTL_MS = 5 * 60_000;
 const RESULT_CACHE_TTL_MS = 30_000;
 const MAX_CACHE_ENTRIES = 500;
 
 const URDU_HINT =
   /\b(kya|kahan|dikhao|dikha|mujhe|gaari|gari|gaadi|aaj|kal|safed|kala|neela|laal|hai|hain|mein|ki|ka|ke|ko|se|par|talash|dhoondo|dhundo|wali|wala|kitni|kitne|batao|batayein|kul|unmein|raat|hafte|ghante)\b/i;
-
-export interface GeminiExtractRequest {
-  question: string;
-  now: Date;
-  cameras: readonly CameraRef[];
-  history: readonly RawAiFilter[];
-}
-
-export interface GeminiFilterClient {
-  extractFilters(req: GeminiExtractRequest): Promise<unknown>;
-}
-
-export class GeminiUnavailableError extends Error {
-  constructor(
-    message = "AI search unavailable",
-    readonly statusCode?: number,
-    readonly reason?: GeminiFailureReason,
-  ) {
-    super(message);
-    this.name = "GeminiUnavailableError";
-  }
-}
-
-async function callGeminiOnce(
-  apiKey: string,
-  model: string,
-  systemInstruction: string,
-  question: string,
-): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ role: "user", parts: [{ text: question }] }],
-          generationConfig: {
-            maxOutputTokens: 400,
-            responseMimeType: "application/json",
-            responseSchema: GEMINI_FILTER_RESPONSE_SCHEMA,
-            thinkingConfig: { thinkingLevel: "low" },
-          },
-        }),
-        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-      },
-    );
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "TimeoutError") {
-      throw new GeminiUnavailableError("Gemini request timed out", undefined, "timeout");
-    }
-    throw new GeminiUnavailableError("Could not connect to Gemini", undefined, "network");
-  }
-
-  if (!response.ok) {
-    throw new GeminiUnavailableError(`Gemini HTTP ${response.status}`, response.status);
-  }
-
-  const payload = (await response.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
-  if (!rawText) {
-    throw new GeminiUnavailableError("Empty Gemini candidate", undefined, "empty_response");
-  }
-  return JSON.parse(rawText) as unknown;
-}
-
-function readEnvCaseInsensitive(name: string): string | undefined {
-  const direct = process.env[name]?.trim();
-  if (direct) return direct;
-  const target = name.toUpperCase();
-  for (const [key, value] of Object.entries(process.env)) {
-    if (key.toUpperCase() === target && value?.trim()) {
-      return value.trim();
-    }
-  }
-  return undefined;
-}
-
-export const httpGeminiClient: GeminiFilterClient = {
-  async extractFilters({ question, now, cameras, history }) {
-    const apiKey = readEnvCaseInsensitive("GEMINI_API_KEY");
-    if (!apiKey) {
-      throw new GeminiUnavailableError("GEMINI_API_KEY not configured", undefined, "missing_key");
-    }
-    const model = (readEnvCaseInsensitive("GEMINI_MODEL") || DEFAULT_GEMINI_MODEL).replace(
-      /[^a-zA-Z0-9._-]/g,
-      "",
-    );
-    const systemPrompt = buildGeminiSystemPrompt(now, cameras, history);
-
-    // 1 retry on transient timeout/5xx/parse failure
-    try {
-      return await callGeminiOnce(apiKey, model, systemPrompt, question);
-    } catch (error) {
-      if (
-        error instanceof GeminiUnavailableError &&
-        !shouldRetryGeminiFailure(error.statusCode, error.reason)
-      ) {
-        throw error;
-      }
-      return await callGeminiOnce(apiKey, model, systemPrompt, question);
-    }
-  },
-};
 
 interface TimedEntry<T> {
   value: T;
@@ -250,6 +135,17 @@ function unavailableReply(urdu: boolean, error?: unknown): AssistantReply {
   };
 }
 
+function invalidFilterReply(error: AiFilterValidationError, urdu: boolean): AssistantReply {
+  return {
+    text: urdu
+      ? `Sawal ki filter conditions durust nahi hain (${error.message}). Naya sawal likh kar dobara koshish karein.`
+      : `Could not run that search (${error.message}). Rephrase your question within a 1-year date range.`,
+    results: [],
+    total: 0,
+    chips: [],
+  };
+}
+
 export async function answerAssistantQuestion(
   question: string,
   rawHistory: readonly RawAiFilter[] = [],
@@ -280,6 +176,7 @@ export async function answerAssistantQuestion(
 
   const qKey = normalizeQuestionCacheKey(question, wireHistory);
   let filters = options.bypassCache ? undefined : getCached(store.questionCache, qKey);
+  let usedLocalFallback = false;
 
   if (!filters) {
     let rawGeminiOutput: unknown;
@@ -295,28 +192,46 @@ export async function answerAssistantQuestion(
         "[AI_SEARCH] Gemini request failed:",
         error instanceof GeminiUnavailableError ? error.message : "Unexpected provider error",
       );
-      return unavailableReply(fallbackUrdu, error);
+      rawGeminiOutput = extractLocalAssistantFilters(question, now, cameras);
+      if (!rawGeminiOutput) return unavailableReply(fallbackUrdu, error);
+      usedLocalFallback = true;
     }
 
     try {
       filters = validateAndNormalizeAiFilters(rawGeminiOutput, cameras, previousTurn);
     } catch (error) {
       if (error instanceof AiFilterValidationError) {
-        return {
-          text: fallbackUrdu
-            ? `Sawal ki filter conditions durust nahi hain (${error.message}). Naya sawal likh kar dobara koshish karein.`
-            : `Could not run that search (${error.message}). Rephrase your question within a 1-year date range.`,
-          results: [],
-          total: 0,
-          chips: [],
-        };
+        if (!usedLocalFallback) {
+          const localFilters = extractLocalAssistantFilters(question, now, cameras);
+          if (localFilters) {
+            usedLocalFallback = true;
+            try {
+              filters = validateAndNormalizeAiFilters(localFilters, cameras, previousTurn);
+            } catch (fallbackError) {
+              if (fallbackError instanceof AiFilterValidationError) {
+                return invalidFilterReply(fallbackError, fallbackUrdu);
+              }
+              return unavailableReply(fallbackUrdu, fallbackError);
+            }
+          } else {
+            return invalidFilterReply(error, fallbackUrdu);
+          }
+        } else {
+          return invalidFilterReply(error, fallbackUrdu);
+        }
       }
-      return unavailableReply(fallbackUrdu);
+      if (!(error instanceof AiFilterValidationError)) {
+        return unavailableReply(fallbackUrdu, error);
+      }
     }
 
-    if (!options.bypassCache) {
+    if (!options.bypassCache && !usedLocalFallback) {
       setCached(store.questionCache, qKey, filters, QUESTION_CACHE_TTL_MS);
     }
+  }
+
+  if (!filters) {
+    return unavailableReply(fallbackUrdu, new Error("No validated filters were produced"));
   }
 
   const urdu = filters.language === "roman_urdu" || fallbackUrdu;
@@ -324,10 +239,13 @@ export async function answerAssistantQuestion(
   const appliedFilter = toHistoryWire(filters);
 
   if (!hasSubstantiveFilter(filters) && filters.intent === "search") {
+    const searchPrompt = urdu
+      ? "Search ke liye koi detail likhein — jaise plate number, gaari ki qisam (car, rickshaw, bus, truck, van, pickup, bike), rang, camera, ya waqt (aaj, kal, pichle 2 ghante)."
+      : "Describe what to search for — a plate number, vehicle type (car, rickshaw, bus, truck, van, pickup, bike), colour, make, camera, or time window.";
     return {
-      text: urdu
-        ? "Search ke liye koi detail likhein — jaise plate number, gaari ki qisam (car, rickshaw, htv, van, pickup, bike), rang, camera, ya waqt (aaj, kal, pichle 2 ghante)."
-        : "Describe what to search for — a plate number, vehicle type (car, rickshaw, htv, van, pickup, bike), colour, make, camera, or time window.",
+      text: usedLocalFallback
+        ? `${urdu ? "Gemini available nahi tha; local search use hui. " : "Gemini was unavailable; local search was used. "}${searchPrompt}`
+        : searchPrompt,
       results: [],
       total: 0,
       chips,
@@ -336,7 +254,7 @@ export async function answerAssistantQuestion(
   }
 
   const resultCacheKey = `${pgTrgm ? "trgm1" : "trgm0"}:${JSON.stringify(appliedFilter)}`;
-  if (!options.bypassCache) {
+  if (!options.bypassCache && !usedLocalFallback) {
     const cachedReply = getCached(store.resultCache, resultCacheKey);
     if (cachedReply) {
       return cachedReply;
@@ -506,8 +424,14 @@ export async function answerAssistantQuestion(
     }
   }
 
-  if (!options.bypassCache) {
+  if (!options.bypassCache && !usedLocalFallback) {
     setCached(store.resultCache, resultCacheKey, reply, RESULT_CACHE_TTL_MS);
+  }
+  if (usedLocalFallback) {
+    reply = {
+      ...reply,
+      text: `${urdu ? "Gemini available nahi tha; local search use hui. " : "Gemini was unavailable; local search was used. "}${reply.text}`,
+    };
   }
   return reply;
 }

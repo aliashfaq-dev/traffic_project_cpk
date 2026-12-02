@@ -39,7 +39,7 @@ class RelaySink:
         stream_id: str,
         preview_fps: int = 10,
         preview_width: int = 640,
-        jpeg_quality: int = 70,
+        jpeg_quality: int = 85,
     ):
         if not WEBSOCKETS_AVAILABLE:
             raise RuntimeError("websockets package not installed (pip install websockets)")

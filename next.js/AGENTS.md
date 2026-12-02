@@ -6,9 +6,9 @@ Instructions for AI coding agents working in this repository. Read this before c
 
 A Next.js 15 dashboard and control frontend for the Community Policing Karachi (CPK) vehicle tracking and detection pipeline (Python FastAPI service + PostgreSQL + S3-compatible object storage).
 
-- **Vehicle types:** Strictly the 6 pipeline classes: `car`, `rickshaw`, `htv`, `van`, `pickup`, `bike` (display labels in `VEHICLE_TYPE_LABELS` in `src/lib/constants.ts`). Never reintroduce `"other"` or regex guessing from make/model.
+- **Vehicle types:** The pipeline emits `car`, `rickshaw`, `van`, `pickup`, `bike`, `bus`, and `truck`; `htv` remains supported for legacy events (display labels in `VEHICLE_TYPE_LABELS` in `src/lib/constants.ts`). Never reintroduce `"other"` or regex guessing from make/model.
 - **Stage-2 analysis:** Vehicle `make`, `model`, and `colour` come from `events.analysis` JSONB (`v_events_dashboard`) written asynchronously by a separate stage-2 service. Render `null` cleanly (`"Not analysed yet"`).
-- **AI-only search:** All search goes through `AssistantChat` -> `POST /api/assistant` (Gemini structured filter extraction in `src/lib/ai-search-core.ts` & `src/lib/assistant-search.ts`). Never reintroduce manual text search inputs, manual filter forms, fake image-upload match previews, or keyword/rule-based search fallbacks.
+- **AI search:** Search goes through `AssistantChat` -> `POST /api/assistant`, with Gemini as primary extraction. Keep the bounded, clearly disclosed local filter fallback for common queries when Gemini is unavailable; never silently guess unsupported filters. Do not reintroduce manual filter forms or fake image-upload match previews.
 - **Cached WebP snapshots:** `/api/images/[eventId]/[kind]?w=160|320|640|0` fetches S3 objects on the server, resizes/encodes WebP via `sharp`, and caches immutable files in `CACHE_DIR` (default `.cache/images`, capped at `IMAGE_CACHE_MAX_MB`, default `2048` MB) with a 5,000-entry key LRU and SSE warm-up. Never expose S3 keys or presigned URLs to the browser.
 
 ## Tech stack

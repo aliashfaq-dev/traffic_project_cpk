@@ -52,8 +52,9 @@ INSERT INTO events (
     s3_bucket,
     vehicle_key,
     plate_key,
+    plate_status,
     context_key
-) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT DO NOTHING;
 """
 
@@ -370,6 +371,7 @@ class PostgresSink:
             event.get("s3_bucket"),
             event.get("vehicle_key"),
             event.get("plate_key"),
+            event.get("plate_status", "not_assessable"),
             event.get("context_key"),
         )
 

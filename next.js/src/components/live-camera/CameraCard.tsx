@@ -32,6 +32,10 @@ function CameraCardComponent({ camera, detections, showOverlay, active, compact,
               tone={
                 camera.streamState === "running"
                   ? "success"
+                  : camera.streamState === "starting"
+                    ? "warning"
+                  : camera.streamState === "reconnecting"
+                    ? "warning"
                   : camera.streamState === "error"
                     ? "danger"
                     : "neutral"
@@ -51,4 +55,12 @@ function CameraCardComponent({ camera, detections, showOverlay, active, compact,
   );
 }
 
-export const CameraCard = memo(CameraCardComponent);
+export const CameraCard = memo(
+  CameraCardComponent,
+  (previous, next) =>
+    previous.camera === next.camera &&
+    previous.showOverlay === next.showOverlay &&
+    previous.active === next.active &&
+    previous.compact === next.compact &&
+    previous.onFullscreen === next.onFullscreen,
+);

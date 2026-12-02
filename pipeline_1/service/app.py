@@ -111,6 +111,8 @@ class ConnectionManager:
         self.events_connections: Dict[str, Set[WebSocket]] = {}
         # Frames: stream_id -> set of WebSockets
         self.frames_connections: Dict[str, Set[WebSocket]] = {}
+        self._pending_frames: Dict[WebSocket, bytes] = {}
+        self._frame_senders: Dict[WebSocket, asyncio.Task] = {}
         # Recent events buffer: stream_id -> list of events
         self.recent_events: Dict[str, List[Dict]] = {}
         self.max_recent = 10
@@ -142,6 +144,10 @@ class ConnectionManager:
     def disconnect_frames(self, websocket: WebSocket, stream_id: str):
         if stream_id in self.frames_connections:
             self.frames_connections[stream_id].discard(websocket)
+        self._pending_frames.pop(websocket, None)
+        sender = self._frame_senders.pop(websocket, None)
+        if sender and sender is not asyncio.current_task():
+            sender.cancel()
 
     def broadcast_event(self, event: Dict, stream_id: str):
         """Broadcast event to all connected clients for this stream."""
@@ -169,16 +175,29 @@ class ConnectionManager:
                     self.events_connections[key].discard(ws)
 
     def broadcast_frame(self, frame_data: bytes, stream_id: str):
-        """Broadcast frame to all connected clients for this stream."""
+        """Send the newest frame to each client without accumulating a backlog."""
         if stream_id in self.frames_connections:
-            dead = set()
             for ws in self.frames_connections[stream_id]:
-                try:
-                    asyncio.create_task(ws.send_bytes(frame_data))
-                except Exception:
-                    dead.add(ws)
-            for ws in dead:
-                self.frames_connections[stream_id].discard(ws)
+                self._pending_frames[ws] = frame_data
+                sender = self._frame_senders.get(ws)
+                if sender is None or sender.done():
+                    self._frame_senders[ws] = asyncio.create_task(
+                        self._send_latest_frames(ws, stream_id)
+                    )
+
+    async def _send_latest_frames(self, websocket: WebSocket, stream_id: str) -> None:
+        task = asyncio.current_task()
+        try:
+            while websocket in self.frames_connections.get(stream_id, set()):
+                frame_data = self._pending_frames.pop(websocket, None)
+                if frame_data is None:
+                    return
+                await websocket.send_bytes(frame_data)
+        except Exception:
+            self.disconnect_frames(websocket, stream_id)
+        finally:
+            if self._frame_senders.get(websocket) is task:
+                self._frame_senders.pop(websocket, None)
 
 
 # Global connection manager

@@ -1,7 +1,8 @@
-/** The six vehicle classes the detection pipeline emits. "other" is never produced. */
-export type VehicleType = "car" | "rickshaw" | "htv" | "van" | "pickup" | "bike";
+/** Vehicle classes emitted by detection. "htv" remains for older stored events. */
+export type VehicleType = "car" | "rickshaw" | "htv" | "van" | "pickup" | "bike" | "bus" | "truck";
 export type CameraStatus = "online" | "offline" | "warning";
 export type DateRangeKey = "today" | "7d" | "30d" | "custom";
+export type PlateOutcomeStatus = "read" | "detected_unreadable" | "no_plate_found" | "not_assessable";
 export type SortDirection = "asc" | "desc";
 export type DetectionSortKey =
   | "plate"
@@ -30,14 +31,19 @@ export interface Vehicle {
 
 export interface Detection {
   id: string;
-  /** Plate text as read by the pipeline; empty string when no plate was read. */
+  /** Plate text as read by the pipeline; empty string when OCR did not read it. */
   plate: string;
   hasPlate: boolean;
+  plateStatus: PlateOutcomeStatus;
   /** Straight from events.vehicle_type. */
   vehicleType: VehicleType;
   /** Stage-2 make + model, or null until the analysis pipeline has filled `analysis`. */
   make: string | null;
   color: string | null;
+  /** Pipeline 2 model scores (0-100); these are estimates, not calibrated accuracy. */
+  makeConfidence: number | null;
+  modelConfidence: number | null;
+  colorConfidence: number | null;
   analysisStatus: string | null;
   cameraId: string;
   cameraName: string;
@@ -72,7 +78,7 @@ export interface Camera {
 }
 
 export type PlateFormat = "GENERAL" | "UK" | "PAKISTAN";
-export type StreamState = "running" | "stopped" | "error";
+export type StreamState = "starting" | "running" | "reconnecting" | "stopped" | "error";
 
 export interface PipelineStreamSource {
   type: "file" | "rtsp";

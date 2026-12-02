@@ -5,7 +5,7 @@ export function shouldRetryGeminiFailure(
   reason?: GeminiFailureReason,
 ): boolean {
   if (statusCode !== undefined) return statusCode === 408 || statusCode >= 500;
-  return reason === "network" || reason === "empty_response";
+  return reason === "network" || reason === "empty_response" || reason === "timeout";
 }
 
 export function getGeminiUnavailableMessage(

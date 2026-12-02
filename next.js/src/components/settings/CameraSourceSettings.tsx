@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { faPlus, faRotateRight, faVideoSlash } from "@fortawesome/free-solid-svg-icons";
+import { useRouter } from "next/navigation";
+import { faPlus, faRotateRight, faTrashCan, faVideoSlash } from "@fortawesome/free-solid-svg-icons";
 import type { Camera } from "@/types";
 import { Badge } from "@/components/ui/StatusBadge";
 import { Button } from "@/components/ui/Button";
@@ -35,6 +36,10 @@ interface CameraDraft {
   instance_id: number;
 }
 
+type RemoveTarget =
+  | { scope: "one"; cameraId: string; name: string }
+  | { scope: "all" };
+
 const EMPTY_DRAFT: CameraDraft = {
   camera_id: "",
   name: "",
@@ -55,7 +60,9 @@ async function responseError(response: Response, fallback: string): Promise<stri
 }
 
 export function CameraSourceSettings({ initialCameras, isAdmin }: { initialCameras: Camera[]; isAdmin: boolean }) {
+  const router = useRouter();
   const [cameras, setCameras] = useState<CameraSource[]>([]);
+  const [inactiveCameraIds, setInactiveCameraIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<CameraSource | null>(null);
@@ -63,13 +70,17 @@ export function CameraSourceSettings({ initialCameras, isAdmin }: { initialCamer
   const [draft, setDraft] = useState<CameraDraft>(EMPTY_DRAFT);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<RemoveTarget | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   const loadCameras = useCallback(async () => {
     try {
       const response = await fetch("/api/cameras", { cache: "no-store" });
       if (!response.ok) throw new Error(await responseError(response, "Could not load camera settings."));
-      const body = (await response.json()) as { cameras?: CameraSource[] };
+      const body = (await response.json()) as { cameras?: CameraSource[]; inactive_camera_ids?: string[] };
       setCameras(body.cameras ?? []);
+      setInactiveCameraIds(body.inactive_camera_ids ?? []);
       setLoadError(null);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Could not load camera settings.");
@@ -140,8 +151,41 @@ export function CameraSourceSettings({ initialCameras, isAdmin }: { initialCamer
     }
   };
 
+  const confirmRemove = async () => {
+    if (!removeTarget || removing) return;
+    setRemoving(true);
+    setRemoveError(null);
+    try {
+      const response = await fetch(
+        removeTarget.scope === "all"
+          ? "/api/cameras"
+          : `/api/cameras/${encodeURIComponent(removeTarget.cameraId)}`,
+        { method: "DELETE" },
+      );
+      if (!response.ok) {
+        setRemoveError(await responseError(response, "Could not remove camera source."));
+        return;
+      }
+      const body = (await response.json()) as { warning?: string };
+      setRemoveTarget(null);
+      await loadCameras();
+      if (removeTarget.scope === "all") {
+        window.dispatchEvent(new Event("cpk:cameras-removed"));
+        router.refresh();
+      }
+      if (body.warning) setRemoveError(body.warning);
+    } catch {
+      setRemoveError("Could not remove camera source.");
+    } finally {
+      setRemoving(false);
+    }
+  };
+
   const registeredIds = new Set(cameras.map((camera) => camera.camera_id));
-  const unconfiguredCameras = initialCameras.filter((camera) => !registeredIds.has(camera.id));
+  const inactiveIds = new Set(inactiveCameraIds);
+  const unconfiguredCameras = initialCameras.filter(
+    (camera) => !registeredIds.has(camera.id) && !inactiveIds.has(camera.id),
+  );
 
   return (
     <SettingsSection
@@ -149,11 +193,22 @@ export function CameraSourceSettings({ initialCameras, isAdmin }: { initialCamer
       description="PostgreSQL is the source of truth. In Docker, enter a camera's reachable LAN IP or hostname (localhost points to the container); internal service URLs are generated automatically. Saving an RTSP URL notifies Pipeline 1, which reconnects the assigned camera. Credentials are never sent back to the browser."
     >
       {isAdmin && (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            variant="danger"
+            icon={faTrashCan}
+            onClick={() => {
+              setRemoveError(null);
+              setRemoveTarget({ scope: "all" });
+            }}
+          >
+            Remove all cameras
+          </Button>
           <Button variant="primary" icon={faPlus} onClick={openNew}>Add camera source</Button>
         </div>
       )}
       {loadError && <p role="alert" className="rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger-strong">{loadError}</p>}
+      {removeError && !removeTarget && <p role="alert" className="rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger-strong">{removeError}</p>}
       {loading ? (
         <LoadingState label="Loading camera sources…" />
       ) : cameras.length === 0 && unconfiguredCameras.length === 0 ? (
@@ -162,14 +217,14 @@ export function CameraSourceSettings({ initialCameras, isAdmin }: { initialCamer
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-line">
-          <table className="w-full min-w-[700px] text-left text-sm">
+          <table className="w-full min-w-[780px] text-left text-sm">
             <thead>
               <tr className="border-b border-line bg-subtle text-xs text-muted">
                 <th scope="col" className="px-4 py-3 font-medium">Camera</th>
                 <th scope="col" className="px-4 py-3 font-medium">Assignment</th>
                 <th scope="col" className="px-4 py-3 font-medium">RTSP source</th>
-                <th scope="col" className="px-4 py-3 font-medium">Runtime</th>
-                {isAdmin && <th scope="col" className="px-4 py-3 text-right font-medium">Settings</th>}
+                <th scope="col" className="px-4 py-3 font-medium">Production runtime</th>
+                {isAdmin && <th scope="col" className="px-4 py-3 text-right font-medium">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -190,8 +245,20 @@ export function CameraSourceSettings({ initialCameras, isAdmin }: { initialCamer
                     {camera.runtime_state ?? "stopped"}{camera.fps ? ` · ${Number(camera.fps).toFixed(1)} FPS` : ""}
                   </td>
                   {isAdmin && (
-                    <td className="px-4 py-3 text-right">
+                    <td className="space-x-2 px-4 py-3 text-right">
                       <Button size="sm" variant="secondary" icon={faRotateRight} onClick={() => openEdit(camera)}>Configure</Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        icon={faTrashCan}
+                        aria-label={`Remove ${camera.name}`}
+                        onClick={() => {
+                          setRemoveError(null);
+                          setRemoveTarget({ scope: "one", cameraId: camera.camera_id, name: camera.name });
+                        }}
+                      >
+                        Remove
+                      </Button>
                     </td>
                   )}
                 </tr>
@@ -256,6 +323,41 @@ export function CameraSourceSettings({ initialCameras, isAdmin }: { initialCamer
           />
           {formError && <p role="alert" className="text-sm text-danger-strong">{formError}</p>}
         </form>
+      </Modal>
+
+      <Modal
+        open={removeTarget !== null}
+        onClose={() => {
+          if (!removing) {
+            setRemoveTarget(null);
+            setRemoveError(null);
+          }
+        }}
+        title={removeTarget?.scope === "all" ? "Remove all cameras?" : "Remove camera source?"}
+        footer={
+          <>
+            <Button
+              onClick={() => {
+                setRemoveTarget(null);
+                setRemoveError(null);
+              }}
+              disabled={removing}
+            >
+              Cancel
+            </Button>
+            <Button variant="danger" icon={faTrashCan} onClick={() => void confirmRemove()} disabled={removing}>
+              {removing ? "Removing…" : removeTarget?.scope === "all" ? "Remove all cameras" : "Remove source"}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-muted">
+          {removeTarget?.scope === "all"
+            ? "Deactivate all production camera sources and delete all standalone test streams?"
+            : <>Deactivate <strong className="text-fg">{removeTarget?.name}</strong> ({removeTarget?.scope === "one" ? removeTarget.cameraId : ""})?</>}
+          {" "}Workers will stop. Recorded detections and camera history will be kept.
+        </p>
+        {removeError && <p role="alert" className="mt-3 text-sm text-danger-strong">{removeError}</p>}
       </Modal>
     </SettingsSection>
   );

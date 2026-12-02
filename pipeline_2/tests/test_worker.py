@@ -110,10 +110,21 @@ def test_worker_claims_only_configured_pipeline_two_vehicle_types():
 
     query, params = connection.updates[0]
     assert "vehicle_type = ANY(%s)" in query
+    assert "event.vehicle_type" in query
     assert params[0] == list(P2_VEHICLE_TYPES)
 
 
-def test_worker_persists_each_model_stage_in_order(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("vehicle_type", "expected_calls", "expected_make"),
+    [
+        ("car", ["color", "make_model", "damage"], "Toyota"),
+        ("rickshaw", ["color"], None),
+        ("bus", ["color"], None),
+    ],
+)
+def test_worker_persists_each_model_stage_in_order(
+    tmp_path, monkeypatch, vehicle_type, expected_calls, expected_make
+):
     import main
 
     monkeypatch.setattr(config, "OUTPUT_ROOT", str(tmp_path / "output"))
@@ -150,6 +161,7 @@ def test_worker_persists_each_model_stage_in_order(tmp_path, monkeypatch):
         "event_time": datetime.now(timezone.utc),
         "snapshot_vehicle": snapshot.name,
         "storage": "local",
+        "vehicle_type": vehicle_type,
         "analysis": None,
         "analysis_stage": "pending",
         "analysis_attempts": 1,
@@ -158,7 +170,7 @@ def test_worker_persists_each_model_stage_in_order(tmp_path, monkeypatch):
     connection = FakeConnection()
     process_event(connection, event)
 
-    assert calls == ["color", "make_model", "damage"]
+    assert calls == expected_calls
     assert len(connection.updates) == 3
     assert [params[1] for _, params in connection.updates] == [
         "color",
@@ -174,7 +186,7 @@ def test_worker_persists_each_model_stage_in_order(tmp_path, monkeypatch):
     result = json.loads(result_path.read_text(encoding="utf-8"))
     assert result["analysis_stage"] == "damage"
     assert result["camera_id"] == "CAM-00001"
-    assert result["make"] == "Toyota"
+    assert result["make"] == expected_make
 
 
 def test_worker_resumes_after_last_persisted_stage(tmp_path, monkeypatch):
@@ -210,6 +222,7 @@ def test_worker_resumes_after_last_persisted_stage(tmp_path, monkeypatch):
         "event_time": datetime.now(timezone.utc),
         "snapshot_vehicle": snapshot.name,
         "storage": "local",
+        "vehicle_type": "car",
         "analysis": {"color": "white", "color_confidence": 0.9},
         "analysis_stage": "color",
         "analysis_attempts": 2,

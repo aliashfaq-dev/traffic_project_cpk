@@ -7,7 +7,7 @@ test("Gemini only retries transient failures", () => {
   assert.equal(shouldRetryGeminiFailure(503), true);
   assert.equal(shouldRetryGeminiFailure(undefined, "network"), true);
   assert.equal(shouldRetryGeminiFailure(undefined, "empty_response"), true);
-  assert.equal(shouldRetryGeminiFailure(undefined, "timeout"), false);
+  assert.equal(shouldRetryGeminiFailure(undefined, "timeout"), true);
   for (const status of [400, 401, 403, 404, 429]) {
     assert.equal(shouldRetryGeminiFailure(status), false, `HTTP ${status} should not retry`);
   }

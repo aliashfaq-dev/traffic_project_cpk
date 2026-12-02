@@ -4,7 +4,7 @@ import { faUpRightFromSquare } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Drawer } from "@/components/ui/Drawer";
 import type { Detection } from "@/types";
-import { VEHICLE_TYPE_LABELS } from "@/lib/constants";
+import { PLATE_OUTCOME_LABELS, VEHICLE_TYPE_LABELS } from "@/lib/constants";
 import { formatDateTime } from "@/lib/utils";
 import { ConfidenceCell } from "./ConfidenceCell";
 import { PlateTag } from "./PlateTag";
@@ -79,12 +79,26 @@ export function DetectionDetailDrawer({ detection, onClose }: DetectionDetailDra
                   {detection.hasPlate && detection.plate ? (
                     <PlateTag plate={detection.plate} />
                   ) : (
-                    <span className="text-sm text-muted">No plate read</span>
+                    <span className="text-sm text-muted">{PLATE_OUTCOME_LABELS[detection.plateStatus]}</span>
                   )}
                 </div>
                 {detection.hasPlate && (
                   <p className="mt-1 text-xs text-muted">
                     Read confidence <ConfidenceCell value={detection.confidence} />
+                  </p>
+                )}
+                {!detection.hasPlate && detection.plateDetectionConfidence !== null && (
+                  <p className="mt-1 text-xs text-muted">
+                    Plate detection score <ConfidenceCell value={detection.plateDetectionConfidence} />
+                  </p>
+                )}
+                {!detection.hasPlate && (
+                  <p className="mt-1 max-w-64 text-xs text-muted">
+                    {detection.plateStatus === "detected_unreadable"
+                      ? "A plate-shaped region was detected, but its characters could not be read."
+                      : detection.plateStatus === "no_plate_found"
+                        ? "No plate was detected in the analyzed frames; this does not prove the vehicle has no plate."
+                        : "The available view was insufficient to assess the plate."}
                   </p>
                 )}
               </div>
@@ -130,6 +144,27 @@ export function DetectionDetailDrawer({ detection, onClose }: DetectionDetailDra
               </div>
             ))}
           </dl>
+          {(detection.makeConfidence !== null ||
+            detection.modelConfidence !== null ||
+            detection.colorConfidence !== null) && (
+            <section className="rounded-md border border-line bg-subtle p-3">
+              <h3 className="text-xs font-medium text-muted">Model scores · estimates, not accuracy guarantees</h3>
+              <dl className="mt-2 space-y-1.5 text-sm">
+                {[
+                  ["Make score", detection.makeConfidence],
+                  ["Model score", detection.modelConfidence],
+                  ["Colour score", detection.colorConfidence],
+                ]
+                  .filter((entry): entry is [string, number] => entry[1] !== null)
+                  .map(([label, value]) => (
+                    <div key={label} className="flex justify-between gap-4">
+                      <dt className="text-muted">{label}</dt>
+                      <dd className="font-medium">{value.toFixed(1)}%</dd>
+                    </div>
+                  ))}
+              </dl>
+            </section>
+          )}
         </div>
       )}
     </Drawer>

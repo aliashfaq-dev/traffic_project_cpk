@@ -1,9 +1,14 @@
 import type { Camera, PipelineStream } from "@/types";
 
-/** One live-camera card represents one camera ID; when streams collide, keep the last status. */
+/** Prefer a running stream for each camera; when none is running, keep the last status. */
 export function indexStreamsByCamera(streams: readonly PipelineStream[]): Map<string, PipelineStream> {
   const indexed = new Map<string, PipelineStream>();
-  for (const stream of streams) indexed.set(stream.camera_id, stream);
+  for (const stream of streams) {
+    const current = indexed.get(stream.camera_id);
+    if (!current || stream.status?.state === "running" || current.status?.state !== "running") {
+      indexed.set(stream.camera_id, stream);
+    }
+  }
   return indexed;
 }
 

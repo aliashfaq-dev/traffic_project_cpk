@@ -273,6 +273,8 @@ class TrackState:
     best_plate_text: Optional[str] = None
     best_plate_conf: Optional[float] = None
     best_plate_det_conf: Optional[float] = None
+    plate_search_attempts: int = 0
+    plate_region_seen: bool = False
 
     # Vehicle type classification (conf-weighted voting)
     class_votes: Dict[str, float] = field(default_factory=dict)
@@ -301,6 +303,16 @@ class TrackState:
             self.first_raw_box = [float(v) for v in self.raw_box]
         if self.last_raw_box is None and self.raw_box is not None:
             self.last_raw_box = [float(v) for v in self.raw_box]
+
+
+def plate_status_for_track(track: TrackState, has_plate: bool) -> str:
+    if has_plate:
+        return "read"
+    if track.plate_region_seen:
+        return "detected_unreadable"
+    if track.plate_search_attempts > 0 and track.entered_readable_zone and track.best_snapshot_complete:
+        return "no_plate_found"
+    return "not_assessable"
 
 
 class VehicleTrackerManager:
@@ -646,6 +658,23 @@ class VehicleTrackerManager:
             if is_ultra_high_conf or is_multi_read_conf:
                 track.plate_confident_reached = True
 
+    def record_plate_search(self, track_id: int) -> None:
+        track = self.tracks.get(track_id)
+        if track is not None and not track.has_event_emitted:
+            track.plate_search_attempts += 1
+
+    def record_track_plate_detection(
+        self, track_id: int, det_conf: float, plate_crop: np.ndarray
+    ) -> None:
+        track = self.tracks.get(track_id)
+        if track is None or track.has_event_emitted:
+            return
+        track.plate_region_seen = True
+        if track.best_plate_det_conf is None or float(det_conf) > float(track.best_plate_det_conf):
+            track.best_plate_det_conf = float(det_conf)
+            if plate_crop.size > 0:
+                track.best_plate_crop = plate_crop.copy()
+
     def match_and_update_plates(
         self,
         alpr_results: list,
@@ -657,8 +686,6 @@ class VehicleTrackerManager:
         h, w = frame.shape[:2]
         for alpr_res in alpr_results:
             det, ocr = alpr_res.detection, alpr_res.ocr
-            if ocr is None or not ocr.text:
-                continue
 
             bbox = det.bounding_box
             px1, py1, px2, py2 = bbox.x1, bbox.y1, bbox.x2, bbox.y2
@@ -680,6 +707,10 @@ class VehicleTrackerManager:
             c_px1, c_py1 = max(0, int(px1)), max(0, int(py1))
             c_px2, c_py2 = min(w, int(px2)), min(h, int(py2))
             plate_crop = frame[c_py1:c_py2, c_px1:c_px2].copy()
+            self.record_track_plate_detection(best_id, float(det.confidence), plate_crop)
+            if ocr is None or not ocr.text:
+                continue
+
             if ocr_extractor is not None:
                 raw_text, ocr_conf, per_char_confs = ocr_extractor(ocr, plate_crop, frame_idx)
             else:
@@ -788,6 +819,8 @@ class VehicleTrackerManager:
         survivor.frames_tracked += absorbed.frames_tracked
         survivor.has_complete_frame = survivor.has_complete_frame or absorbed.has_complete_frame
         survivor.max_vehicle_area = max(survivor.max_vehicle_area, absorbed.max_vehicle_area)
+        survivor.plate_search_attempts += absorbed.plate_search_attempts
+        survivor.plate_region_seen = survivor.plate_region_seen or absorbed.plate_region_seen
 
         for f, b in absorbed.frame_boxes.items():
             survivor.frame_boxes.setdefault(f, b)
@@ -992,8 +1025,6 @@ class VehicleTrackerManager:
         if sum(1 for c in candidate if c != "?") < self.config.min_known_chars:
             track.best_plate_text = None
             track.best_plate_conf = None
-            track.best_plate_det_conf = None
-            track.best_plate_crop = None
             return False
 
         is_valid = len(candidate) >= self.config.min_plate_length
@@ -1004,8 +1035,6 @@ class VehicleTrackerManager:
             if self.config.partial_plate_policy == "drop":
                 track.best_plate_text = None
                 track.best_plate_conf = None
-                track.best_plate_det_conf = None
-                track.best_plate_crop = None
                 return False
             track.best_plate_conf = min(0.60, float(track.best_plate_conf or 0.60))
 
@@ -1071,27 +1100,33 @@ class VehicleTrackerManager:
             vx1, vx2 = max(0, min(frame_w - 1, vx1)), max(0, min(frame_w - 1, vx2))
             vy1, vy2 = max(0, min(frame_h - 1, vy1)), max(0, min(frame_h - 1, vy2))
             cv2.rectangle(ctx, (vx1, vy1), (vx2, vy2), (0, 255, 0) if has_plate else (0, 140, 255), 3)
+            max_width = max(0, int(getattr(self.config, "snapshot_max_width", 1280)))
+            if max_width and frame_w > max_width:
+                scaled_height = max(1, int(frame_h * max_width / frame_w))
+                ctx = cv2.resize(ctx, (max_width, scaled_height), interpolation=cv2.INTER_AREA)
             context_filename = f"context_{event_id}.jpg"
             self.snapshot_saver.submit(self.config.snapshots_dir / context_filename, ctx)
 
         plate_filename: Optional[str] = None
-        if has_plate and track.best_plate_crop is not None and track.best_plate_crop.size > 0:
+        if track.plate_region_seen and track.best_plate_crop is not None and track.best_plate_crop.size > 0:
             plate_filename = f"plate_{event_id}.png"
             self.snapshot_saver.submit(self.config.snapshots_dir / plate_filename, track.best_plate_crop)
 
         self.snapshot_saver.flush()
+        plate_status = plate_status_for_track(track, has_plate)
 
         event_data = {
             "event_id": event_id,
             "camera_id": self.config.camera_id,
             "time": now.strftime("%H:%M:%S"),
             "date": now.strftime("%Y-%m-%d"),
-            "snapshot_number_plate": plate_filename if has_plate else None,
+            "snapshot_number_plate": plate_filename,
             "snapshot_vehicle": vehicle_filename,
             "snapshot_context": context_filename,
+            "plate_status": plate_status,
             "plate_detection_confidence": (
                 round(float(track.best_plate_det_conf), 2)
-                if has_plate and track.best_plate_det_conf is not None
+                if track.best_plate_det_conf is not None
                 else None
             ),
             "number_plate": track.best_plate_text if has_plate else None,
@@ -1110,8 +1145,12 @@ class VehicleTrackerManager:
                     if (track.best_plate_conf or 0.0) >= self.config.min_confident_plate_conf
                     else "Low confidence / faint characters detected on plate"
                 )
+            elif plate_status == "detected_unreadable":
+                event_data["remarks"] = "Plate region detected, but characters could not be read"
+            elif plate_status == "no_plate_found":
+                event_data["remarks"] = "No plate was detected in the analyzed frames"
             else:
-                event_data["remarks"] = "No number plate detected on vehicle"
+                event_data["remarks"] = "Plate could not be assessed from the available image"
 
         self.emitted_events_meta.append({
             "event_id": event_id,

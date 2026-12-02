@@ -302,7 +302,7 @@ class EventBus:
 
     @staticmethod
     def _strip_event_schema(event: Dict[str, Any]) -> Dict[str, Any]:
-        """Keeps only the original event schema fields for outbox persistence."""
+        """Keeps supported event fields for outbox persistence."""
         allowed = (
             "event_id",
             "camera_id",
@@ -311,6 +311,7 @@ class EventBus:
             "snapshot_number_plate",
             "snapshot_vehicle",
             "snapshot_context",
+            "plate_status",
             "plate_detection_confidence",
             "number_plate",
             "number_plate_confidence",

@@ -5,6 +5,7 @@ Manages stream configurations, worker subprocesses, and RTSP publishers.
 
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -31,7 +32,7 @@ class StreamConfig:
     loop: bool = False
     camera_id: str = "CAM-00001"
     plate_format: str = "GENERAL"
-    vehicle_weights: str = "yolo11m.pt"
+    vehicle_weights: str = "yolo11n.pt"
     publish_rtsp: bool = False
     autostart: bool = False
     created_at: str = field(default_factory=lambda: datetime.now().isoformat())
@@ -47,7 +48,7 @@ class StreamConfig:
 @dataclass
 class StreamStatus:
     """Runtime status of a stream."""
-    state: str = "stopped"  # "stopped", "running", "error", "starting", "stopping"
+    state: str = "stopped"  # "stopped", "starting", "running", "reconnecting", "error"
     fps: float = 0.0
     frames: int = 0
     events: int = 0
@@ -58,6 +59,8 @@ class StreamStatus:
     rtsp_url: Optional[str] = None
     started_at: Optional[str] = None
     worker_pid: Optional[int] = None
+    last_frame_monotonic: Optional[float] = field(default=None, repr=False)
+    reconnect_attempts: int = field(default=0, repr=False)
 
 
 class StreamManager:
@@ -212,6 +215,11 @@ class StreamManager:
             "--stream-id", stream_id,
             "--perf-profile", "auto",
             "--no-preview",
+            "--no-save-video",
+            "--preview-fps", "5",
+            "--preview-width", "640",
+            "--preview-quality", "55",
+            "--require-relay",
         ]
 
         if config.vehicle_weights != "yolo11m.pt":
@@ -223,7 +231,7 @@ class StreamManager:
         return args
 
     def create_stream(self, name: str, source: Dict[str, Any], loop: bool, camera_id: str,
-                      plate_format: str, vehicle_weights: str = "yolo11m.pt",
+                      plate_format: str, vehicle_weights: str = "yolo11n.pt",
                       publish_rtsp: bool = False, autostart: bool = False) -> str:
         """Create a new stream configuration."""
         if plate_format != "GENERAL":
@@ -317,8 +325,11 @@ class StreamManager:
             return False
 
         status = self._status.get(stream_id, StreamStatus())
-        if status.state == "running":
+        if status.state in ("starting", "running"):
             return True
+        if stream_id in self._workers:
+            self._stop_stream_locked(stream_id)
+            status = self._status.get(stream_id, StreamStatus())
 
         if self.max_active_streams:
             active_workers = sum(
@@ -360,6 +371,7 @@ class StreamManager:
         args = self._build_worker_args(config, stream_id)
         env = os.environ.copy()
         env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
+        env["PYTHONUNBUFFERED"] = "1"
 
         try:
             worker = subprocess.Popen(
@@ -380,9 +392,11 @@ class StreamManager:
             return False
 
         self._workers[stream_id] = worker
-        status.state = "running"
+        status.state = "starting"
         status.started_at = datetime.now().isoformat()
         status.worker_pid = worker.pid
+        status.fps = 0.0
+        status.last_frame_monotonic = None
         status.restarts += 1
 
         # Start log reader thread
@@ -419,6 +433,8 @@ class StreamManager:
             status.state = "stopped"
             status.worker_pid = None
             status.rtsp_url = None
+            status.fps = 0.0
+            status.last_frame_monotonic = None
         return True
 
     def _read_worker_logs(self, stream_id: str, worker: subprocess.Popen) -> None:
@@ -436,42 +452,106 @@ class StreamManager:
                             part = part.strip()
                             if part.startswith("FPS:"):
                                 self._status[stream_id].fps = float(part.split(":")[1].strip())
-                            elif part.startswith("Vehicles:"):
-                                veh_part = part.split("(")[0].replace("Vehicles:", "").strip()
-                                self._status[stream_id].frames = int(veh_part) if veh_part.isdigit() else 0
                     except Exception:
                         pass
                 elif "[EVENT RECORDED]" in line or "-> EVENT" in line:
                     self._status[stream_id].events += 1
+                if any(marker in line for marker in ("[ERROR]", "[RELAY] Failed", "Traceback", "RuntimeError:", "ModuleNotFoundError:")):
+                    safe_line = re.sub(r"(rtsps?://)[^/@\s]+@", r"\1***@", line, flags=re.IGNORECASE)
+                    status = self._status.get(stream_id)
+                    if status:
+                        status.last_error = safe_line[:240]
         except Exception:
             pass
 
     def _update_status_loop(self, stream_id: str) -> None:
-        """Periodically update stream status (uptime, etc.)."""
-        while stream_id in self._workers:
-            status = self._status.get(stream_id)
-            if status and status.started_at:
-                try:
-                    started = datetime.fromisoformat(status.started_at)
-                    status.uptime_s = (datetime.now() - started).total_seconds()
-                except Exception:
-                    pass
-            time.sleep(5)
+        """Track worker exits and restart streams that stop delivering frames."""
+        while True:
+            restart_info = None
+            with self._lock:
+                worker = self._workers.get(stream_id)
+                status = self._status.get(stream_id)
+                if worker is None or status is None:
+                    return
 
-        # Worker exited
-        status = self._status.get(stream_id)
-        if status and status.state == "running":
-            status.state = "error"
-            worker = self._workers.get(stream_id)
-            if worker:
-                try:
-                    ret = worker.poll()
-                    if ret is not None and ret != 0:
-                        status.last_error = f"Worker exited with code {ret}"
-                    else:
-                        status.last_error = "Worker stopped unexpectedly"
-                except Exception:
-                    status.last_error = "Worker stopped unexpectedly"
+                exit_code = worker.poll()
+                if exit_code is not None:
+                    self._workers.pop(stream_id, None)
+                    status.state = "error"
+                    status.worker_pid = None
+                    status.fps = 0.0
+                    if not status.last_error:
+                        status.last_error = (
+                            f"Worker exited with code {exit_code}"
+                            if exit_code != 0
+                            else "Worker stopped unexpectedly"
+                        )
+                    publisher = self._publishers.pop(stream_id, None)
+                    if publisher:
+                        publisher.stop()
+                    return
+
+                if status.started_at:
+                    try:
+                        started = datetime.fromisoformat(status.started_at)
+                        status.uptime_s = (datetime.now() - started).total_seconds()
+                    except ValueError:
+                        pass
+
+                now = time.monotonic()
+                stalled_frames = (
+                    status.last_frame_monotonic is not None
+                    and now - status.last_frame_monotonic > 10
+                )
+                startup_timeout = 30 if status.frames > 0 else 120
+                stalled_startup = (
+                    status.state == "starting"
+                    and status.started_at
+                    and status.uptime_s > startup_timeout
+                    and status.last_frame_monotonic is None
+                )
+                if stalled_frames or stalled_startup:
+                    reason = (
+                        "video stopped arriving"
+                        if stalled_frames
+                        else "initial video frames have not arrived"
+                    )
+                    if status.reconnect_attempts >= 5:
+                        status.state = "error"
+                        status.fps = 0.0
+                        status.last_error = (
+                            f"Could not restore the video stream after 5 reconnect attempts; {reason}"
+                        )
+                        return
+
+                    status.reconnect_attempts += 1
+                    retry_delay = min(2 ** (status.reconnect_attempts - 1), 16)
+                    status.state = "reconnecting"
+                    status.fps = 0.0
+                    status.last_error = (
+                        f"Reconnecting to stream (attempt {status.reconnect_attempts}/5); {reason}"
+                    )
+                    restart_info = (worker, retry_delay, status.last_error)
+
+            if restart_info:
+                worker, retry_delay, retry_message = restart_info
+                time.sleep(retry_delay)
+                with self._lock:
+                    status = self._status.get(stream_id)
+                    if self._workers.get(stream_id) is not worker or status is None:
+                        return
+                    if status.state != "reconnecting":
+                        if status.state == "running":
+                            continue
+                        return
+
+                restarted = self.restart_stream(stream_id)
+                with self._lock:
+                    status = self._status.get(stream_id)
+                    if restarted and status and status.state == "starting":
+                        status.last_error = retry_message
+                return
+            time.sleep(1)
 
     def mark_external_worker(self, stream_id: str, connected: bool) -> None:
         """
@@ -488,15 +568,16 @@ class StreamManager:
             if own_worker is not None:
                 return  # Subprocess-managed stream: the supervisor loop owns its status.
             if connected:
-                if status.state != "running":
-                    status.state = "running"
+                if status.state not in ("starting", "running"):
+                    status.state = "starting"
                     status.started_at = datetime.now().isoformat()
                     status.last_error = None
                 status.uptime_s = self._external_uptime(status)
-            elif status.state == "running":
+            elif status.state in ("starting", "running"):
                 status.state = "stopped"
                 status.fps = 0.0
                 status.uptime_s = 0.0
+                status.last_frame_monotonic = None
 
     @staticmethod
     def _external_uptime(status: StreamStatus) -> float:
@@ -508,12 +589,20 @@ class StreamManager:
             return 0.0
 
     def record_external_frame(self, stream_id: str) -> None:
-        """Count a frame delivered by an externally started worker."""
+        """Count a relayed frame and mark the stream running only after video arrives."""
         with self._lock:
             status = self._status.get(stream_id)
-            if not status or self._workers.get(stream_id) is not None:
+            if not status:
                 return
             status.frames += 1
+            now = time.monotonic()
+            if status.last_frame_monotonic is not None:
+                measured_fps = 1.0 / max(now - status.last_frame_monotonic, 0.001)
+                status.fps = measured_fps if status.fps <= 0 else status.fps * 0.8 + measured_fps * 0.2
+            status.last_frame_monotonic = now
+            status.state = "running"
+            status.last_error = None
+            status.reconnect_attempts = 0
 
     def record_external_event(self, stream_id: str) -> None:
         """Count an event delivered by an externally started worker."""

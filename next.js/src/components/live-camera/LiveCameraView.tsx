@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { faListUl, faPlus, faVideoSlash, faXmark } from "@fortawesome/free-solid-svg-icons";
-import type { Camera, CameraStatus, Detection, WorkspaceTab } from "@/types";
+import type { Camera, CameraStatus, Detection, PipelineStream, StreamState, WorkspaceTab } from "@/types";
 import { PlateTag } from "@/components/detections/PlateTag";
 import { VehicleThumbnail } from "@/components/detections/VehicleThumbnail";
 import { Button } from "@/components/ui/Button";
@@ -13,7 +13,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Select } from "@/components/ui/Select";
 import { useEscape } from "@/hooks/useEscape";
 import { useLiveDetectionSubscription } from "@/hooks/useLiveEvents";
-import { sortByCameraNumber } from "@/lib/cameras";
+import { indexStreamsByCamera, sortByCameraNumber } from "@/lib/cameras";
 import { VEHICLE_TYPE_LABELS } from "@/lib/constants";
 import { formatTimeWithSeconds } from "@/lib/utils";
 const FullscreenCameraModal = dynamic(
@@ -36,7 +36,7 @@ const STATUS_OPTIONS = [
   { value: "offline", label: "Offline" },
 ];
 
-const DEFAULT_PER_SCREEN = MAX_GRID_SIZE;
+const DEFAULT_PER_SCREEN = 4;
 const MAX_TABS = 20;
 const HOME_ID = "home";
 const HOME_TAB: WorkspaceTab = { id: HOME_ID, title: "All cameras", cameraIds: [], pinned: true };
@@ -71,9 +71,12 @@ export function LiveCameraView({
     const poll = async () => {
       if (document.hidden) return;
       try {
-        const res = await fetch("/api/cameras", { cache: "no-store" });
-        if (!res.ok || cancelled) return;
-        const body = (await res.json()) as {
+        const [cameraResponse, streamResponse] = await Promise.all([
+          fetch("/api/cameras", { cache: "no-store" }),
+          fetch("/api/pipeline/streams", { cache: "no-store" }),
+        ]);
+        if (!cameraResponse.ok || cancelled) return;
+        const body = (await cameraResponse.json()) as {
           cameras?: Array<{
             camera_id: string;
             name: string | null;
@@ -85,8 +88,53 @@ export function LiveCameraView({
             last_error?: string | null;
           }>;
         };
+        const streamBody = streamResponse.ok
+          ? ((await streamResponse.json()) as { streams?: PipelineStream[] })
+          : {};
+        const streamsByCamera = indexStreamsByCamera(streamBody.streams ?? []);
         const databaseCameras = body.cameras ?? [];
         const byCamera = new Map(databaseCameras.map((camera) => [camera.camera_id, camera]));
+        const runtimeFor = (source: (typeof databaseCameras)[number]) => {
+          const productionEnabled = source.enabled && source.source_type === "rtsp";
+          const productionRunning = productionEnabled && source.runtime_state === "running";
+          const standalone = streamsByCamera.get(source.camera_id);
+          const useStandalone = Boolean(standalone && !productionRunning);
+
+          if (useStandalone && standalone) {
+            const state: StreamState = standalone.status?.state ?? "stopped";
+            return {
+              streamId: standalone.id,
+              streamState: state,
+              fps: standalone.status?.fps ?? 0,
+              streamError: standalone.status?.last_error ?? null,
+              cameraStatus: state === "running" ? "online" as const : state === "error" || state === "starting" || state === "reconnecting" ? "warning" as const : "offline" as const,
+            };
+          }
+          if (productionEnabled) {
+            const state: StreamState =
+              source.runtime_state === "running"
+                ? "running"
+                : source.runtime_state === "reconnecting"
+                  ? "reconnecting"
+                  : source.runtime_state === "error"
+                  ? "error"
+                  : "stopped";
+            return {
+              streamId: source.camera_id,
+              streamState: state,
+              fps: source.fps ?? 0,
+              streamError: source.last_error ?? null,
+              cameraStatus: state === "running" ? "online" as const : state === "error" || state === "reconnecting" ? "warning" as const : "offline" as const,
+            };
+          }
+          return {
+            streamId: undefined,
+            streamState: undefined,
+            fps: undefined,
+            streamError: source.last_error ?? null,
+            cameraStatus: "offline" as const,
+          };
+        };
         setCameras((current) => {
           const seen = new Set<string>();
           const updated: Camera[] = [];
@@ -98,41 +146,31 @@ export function LiveCameraView({
               updated.push({ ...cam, streamId: undefined, streamState: undefined, fps: undefined, streamError: null });
               continue;
             }
-            const state =
-              source.runtime_state === "running"
-                ? "running"
-                : source.runtime_state === "error" || source.runtime_state === "reconnecting"
-                  ? "error"
-                  : "stopped";
+            const runtime = runtimeFor(source);
             updated.push({
               ...cam,
               name: source.name || cam.name,
               location: source.location || cam.location,
-              streamId: source.enabled && source.source_type === "rtsp" ? cam.id : undefined,
-              streamState: source.enabled && source.source_type === "rtsp" ? state : undefined,
-              fps: source.enabled && source.source_type === "rtsp" ? source.fps ?? 0 : undefined,
-              streamError: source.last_error ?? null,
-              status: state === "running" ? ("online" as const) : state === "error" ? ("warning" as const) : ("offline" as const),
+              streamId: runtime.streamId,
+              streamState: runtime.streamState,
+              fps: runtime.fps,
+              streamError: runtime.streamError,
+              status: runtime.cameraStatus,
             });
           }
           for (const source of byCamera.values()) {
             if (seen.has(source.camera_id)) continue;
             seen.add(source.camera_id);
-            const state =
-              source.runtime_state === "running"
-                ? "running"
-                : source.runtime_state === "error" || source.runtime_state === "reconnecting"
-                  ? "error"
-                  : "stopped";
+            const runtime = runtimeFor(source);
             updated.push({
               id: source.camera_id,
               name: source.name || source.camera_id,
               location: source.location || "Location unavailable",
-              status: state === "running" ? "online" : state === "error" ? "warning" : "offline",
+              status: runtime.cameraStatus,
               lastActivity: "",
               detectionsToday: 0,
-              ...(source.enabled && source.source_type === "rtsp"
-                ? { streamId: source.camera_id, streamState: state, fps: source.fps ?? 0, streamError: source.last_error ?? null }
+              ...(runtime.streamId
+                ? { streamId: runtime.streamId, streamState: runtime.streamState, fps: runtime.fps, streamError: runtime.streamError }
                 : {}),
             });
           }
@@ -210,7 +248,7 @@ export function LiveCameraView({
   const visible = useMemo(() => filtered.slice(0, effectivePerScreen), [filtered, effectivePerScreen]);
   const visibleIds = useMemo(() => new Set(visible.map((c) => c.id)), [visible]);
   const recentForVisible = useMemo(
-    () => detections.filter((d) => visibleIds.size === 0 || visibleIds.has(d.cameraId)).slice(0, 25),
+    () => detections.filter((d) => visibleIds.size === 0 || visibleIds.has(d.cameraId)).slice(0, 10),
     [detections, visibleIds],
   );
   const fullscreen = fullscreenId ? cameraById.get(fullscreenId) : undefined;

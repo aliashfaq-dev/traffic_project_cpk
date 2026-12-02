@@ -6,7 +6,7 @@ import numpy as np
 import cv2
 
 import tracker
-from tracker import AsyncSnapshotSaver, TrackState, VehicleTrackerManager
+from tracker import AsyncSnapshotSaver, TrackState, VehicleTrackerManager, plate_status_for_track
 
 
 class FakeSnapshotSaver:
@@ -34,6 +34,7 @@ def test_event_includes_full_frame_context_snapshot_without_debug_mode(monkeypat
     frame = np.zeros((24, 32, 3), dtype=np.uint8)
     config = SimpleNamespace(
         camera_id="CAM-00001",
+        snapshot_max_width=16,
         snapshots_dir=tmp_path / "snapshots",
         events_jsonl_path=tmp_path / "events.jsonl",
         events_json_path=tmp_path / "events.json",
@@ -70,10 +71,11 @@ def test_event_includes_full_frame_context_snapshot_without_debug_mode(monkeypat
     event = manager._emit_event(track, current_timestamp=0.0)
 
     assert manager.event_bus.published_after_flush
+    assert event["plate_status"] == "not_assessable"
     assert event["snapshot_context"] == "context_20261130_ABCDEFGH.jpg"
     saved_context = manager.snapshot_saver.saved[event["snapshot_context"]]
-    assert saved_context.shape == frame.shape
-    assert saved_context[5, 5].tolist() == [0, 140, 255]
+    assert saved_context.shape == (12, 16, 3)
+    assert saved_context[2, 2].tolist() == [0, 140, 255]
     stored_event = json.loads(config.events_json_path.read_text(encoding="utf-8"))[0]
     assert stored_event["snapshot_context"] == event["snapshot_context"]
 
@@ -85,7 +87,23 @@ def test_snapshot_saver_encodes_context_as_jpeg(tmp_path):
     saver.flush()
     assert path.is_file()
     saver.stop()
-
     saved = cv2.imread(str(path))
     assert saved is not None
     assert saved.shape == (24, 32, 3)
+
+
+def test_plate_status_distinguishes_detection_from_absence_and_unassessable():
+    track = TrackState(track_id=1, global_id="CAM-00001:1", first_frame_idx=1, last_frame_idx=1)
+    assert plate_status_for_track(track, has_plate=True) == "read"
+
+    track.plate_region_seen = True
+    assert plate_status_for_track(track, has_plate=False) == "detected_unreadable"
+
+    track.plate_region_seen = False
+    track.plate_search_attempts = 1
+    track.entered_readable_zone = True
+    track.best_snapshot_complete = True
+    assert plate_status_for_track(track, has_plate=False) == "no_plate_found"
+
+    track.best_snapshot_complete = False
+    assert plate_status_for_track(track, has_plate=False) == "not_assessable"

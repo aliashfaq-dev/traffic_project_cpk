@@ -76,3 +76,32 @@ export async function PATCH(
     return NextResponse.json({ error: "Could not update this camera in PostgreSQL." }, { status: 503 });
   }
 }
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ cameraId: string }> },
+) {
+  const auth = await authorize(request, { admin: true });
+  if ("response" in auth) return auth.response;
+
+  const { cameraId } = await context.params;
+  if (!cameraIdSchema.safeParse(cameraId).success) {
+    return NextResponse.json({ error: "Invalid camera ID." }, { status: 400 });
+  }
+
+  try {
+    const result = await query(
+      `UPDATE public.cameras
+       SET is_active = false, enabled = false
+       WHERE camera_id = $1 AND is_active
+       RETURNING camera_id`,
+      [cameraId],
+    );
+    if (result.rowCount !== 1) {
+      return NextResponse.json({ error: "Camera source not found." }, { status: 404 });
+    }
+    return NextResponse.json({ ok: true, camera_id: cameraId });
+  } catch {
+    return NextResponse.json({ error: "Could not remove this production camera source." }, { status: 503 });
+  }
+}

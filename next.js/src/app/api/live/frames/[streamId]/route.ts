@@ -10,7 +10,7 @@ const CRLF = Buffer.from("\r\n");
 
 /**
  * Connects to the pipeline's binary JPEG WebSocket (`/ws/frames/{streamId}?token=...`)
- * and forwards annotated frames as `multipart/x-mixed-replace; boundary=frame` (MJPEG).
+ * and forwards live preview frames as `multipart/x-mixed-replace; boundary=frame` (MJPEG).
  * Only the newest frame is buffered so slow browser clients never accumulate latency.
  */
 export async function GET(

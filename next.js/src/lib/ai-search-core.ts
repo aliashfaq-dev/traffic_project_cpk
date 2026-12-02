@@ -8,7 +8,7 @@ import { z } from "zod";
  * can exercise every validation and SQL generation path offline.
  */
 
-export const AI_VEHICLE_TYPES = ["car", "rickshaw", "htv", "van", "pickup", "bike"] as const;
+export const AI_VEHICLE_TYPES = ["car", "rickshaw", "htv", "van", "pickup", "bike", "bus", "truck"] as const;
 export type AiVehicleType = (typeof AI_VEHICLE_TYPES)[number];
 
 export const AI_INTENTS = [
@@ -40,6 +40,8 @@ export const AI_VEHICLE_LABELS: Record<AiVehicleType, string> = {
   van: "Van",
   pickup: "Pickup",
   bike: "Bike",
+  bus: "Bus",
+  truck: "Truck",
 };
 
 export const aiFilterSchema = z.object({
@@ -48,7 +50,7 @@ export const aiFilterSchema = z.object({
   follow_up: z.boolean().optional().default(false),
   plate: z.string().trim().max(24).nullable().optional(),
   plate_mode: z.enum(AI_PLATE_MODES).nullable().optional(),
-  vehicle_type: z.array(z.enum(AI_VEHICLE_TYPES)).max(6).nullable().optional(),
+  vehicle_type: z.array(z.enum(AI_VEHICLE_TYPES)).max(8).nullable().optional(),
   colour: z.array(z.string().trim().max(32)).max(6).nullable().optional(),
   make: z.string().trim().max(48).nullable().optional(),
   model: z.string().trim().max(48).nullable().optional(),
@@ -223,7 +225,7 @@ export function buildGeminiSystemPrompt(
     "Always emit `from` and `to` with explicit `+05:00` offset (or `YYYY-MM-DD` in Asia/Karachi). `to` is exclusive for timestamps and inclusive for `YYYY-MM-DD`.",
     'Time vocabulary (Asia/Karachi): "aaj"/"today" = today 00:00+05:00 to tomorrow 00:00+05:00; "kal"/"yesterday" = yesterday 00:00+05:00 to today 00:00+05:00; "pichle N ghante"/"last N hours" = now minus N hours to now; "is hafte"/"this week" = last 7 days; "raat ko"/"at night" = 20:00+05:00 to 06:00+05:00.',
     `Allowed vehicle_type values ONLY: ${AI_VEHICLE_TYPES.join(", ")}.`,
-    "Roman Urdu & English vehicle vocabulary: gaari/gadi/sedan/coupe/hatchback -> car (if user says generic 'kitni gaariyan' meaning all vehicles without specifying class, leave vehicle_type null); rikshaw/riksha/chingchi/auto -> rickshaw; bike/motorcycle/motorbike/cd70/cg125 -> bike; truck/bus/coaster/trailer/trala/dumper/lorry -> htv; van/hiace/bolan/carry -> van; pickup/dala/shahzor/loader -> pickup.",
+    "Roman Urdu & English vehicle vocabulary: gaari/gadi/sedan/coupe/hatchback -> car (if user says generic 'kitni gaariyan' meaning all vehicles without specifying class, leave vehicle_type null); rikshaw/riksha/chingchi/auto -> rickshaw; bike/motorcycle/motorbike/cd70/cg125 -> bike; bus/coaster -> bus; truck/trailer/trala/dumper/lorry -> truck; htv/heavy vehicle -> htv (legacy); van/hiace/bolan/carry -> van; pickup/dala/shahzor/loader -> pickup.",
     "Roman Urdu colour vocabulary (translate to lowercase English): safed/safaid -> white, kala/kaala/kali -> black, laal/surkh -> red, neela/nila -> blue, hara/sabz -> green, peela -> yellow, bhura -> brown, surmai/slati -> grey, chandi -> silver.",
     "Plate matching: set plate_mode='exact' when user asks for an exact full plate, 'contains' for partial digits/letters (e.g. '2847 wali'), or 'fuzzy' when user mentions approximate/OCR-uncertain plate or default full plate search.",
     "Intents: 'count' ('kitni', 'how many', 'total count'); 'group_by_camera' ('kis camera par kitni', 'by camera', 'kahan sab se zyada'); 'group_by_type' ('type ke hisab se', 'breakdown by vehicle type'); 'timeline_of_plate' ('is plate ki timeline', 'BKL-2847 kahan kahan dikhi'); 'top_plates' ('sab se zyada dikhne wali plates', 'most frequent plates'); 'summary' ('summary', 'kaisa raha', 'overall report'); otherwise 'search'.",

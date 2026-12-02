@@ -181,6 +181,36 @@ class DesktopPreviewWorker:
             pass
 
 
+def _annotate_vehicle_preview(
+    frame: np.ndarray,
+    tracks: tuple[tuple[int, str, tuple[float, float, float, float]], ...],
+) -> np.ndarray:
+    if not tracks:
+        return frame
+
+    annotated = frame.copy()
+    height, width = annotated.shape[:2]
+    for track_id, vehicle_type, box in tracks:
+        x1, y1, x2, y2 = (int(round(value)) for value in box)
+        x1, x2 = max(0, min(width - 1, x1)), max(0, min(width - 1, x2))
+        y1, y2 = max(0, min(height - 1, y1)), max(0, min(height - 1, y2))
+        if x2 <= x1 or y2 <= y1:
+            continue
+        label = f"{vehicle_type.upper()} #{track_id}"
+        cv2.rectangle(annotated, (x1, y1), (x2, y2), (0, 255, 0), 2)
+        cv2.putText(
+            annotated,
+            label,
+            (x1, max(18, y1 - 6)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.6,
+            (0, 255, 0),
+            2,
+            cv2.LINE_AA,
+        )
+    return annotated
+
+
 class VehicleALPRPipeline:
     def __init__(
         self,
@@ -189,8 +219,9 @@ class VehicleALPRPipeline:
         video_source: Optional[str] = None,
         relay_url: Optional[str] = None,
         stream_id: Optional[str] = None,
-        preview_fps: int = 10,
+        preview_fps: int = 5,
         preview_width: int = 640,
+        preview_quality: int = 55,
         require_relay: bool = False,
         require_database: bool = False,
     ):
@@ -201,6 +232,7 @@ class VehicleALPRPipeline:
         self.stream_id = stream_id
         self.preview_fps = preview_fps
         self.preview_width = preview_width
+        self.preview_quality = preview_quality
         self.require_relay = require_relay
         self.vehicle_model = None
         self.alpr = None
@@ -210,6 +242,9 @@ class VehicleALPRPipeline:
         self.onnx_cuda = False
         self.vehicle_device = "cpu"
         self.relay_sink = None
+        self._preview_tracks_lock = threading.Lock()
+        self._preview_tracks: tuple[tuple[int, str, tuple[float, float, float, float]], ...] = ()
+        self._preview_tracks_updated_at = 0.0
 
         from sinks import EventBus
         self.event_bus = EventBus(
@@ -243,6 +278,7 @@ class VehicleALPRPipeline:
                     stream_id=self.stream_id,
                     preview_fps=self.preview_fps,
                     preview_width=self.preview_width,
+                    jpeg_quality=self.preview_quality,
                 )
                 connected = self.relay_sink.start(timeout=10.0 if self.require_relay else 0.5)
                 if self.require_relay and not connected:
@@ -321,6 +357,8 @@ class VehicleALPRPipeline:
             self.vehicle_device = "cpu"
 
         self.has_cuda = self.torch_cuda
+        if not self.torch_cuda:
+            cv2.setNumThreads(1)
         try:
             import onnxruntime as ort
 
@@ -339,10 +377,17 @@ class VehicleALPRPipeline:
                 if self.onnx_cuda
                 else ["CPUExecutionProvider"]
             )
+            alpr_session_options = None
+            if not self.onnx_cuda:
+                alpr_session_options = ort.SessionOptions()
+                alpr_session_options.intra_op_num_threads = 1
+                alpr_session_options.inter_op_num_threads = 1
+                alpr_session_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
         except Exception as e:
             print(f"[ONNX RUNTIME] Provider check warning: {type(e).__name__}; using CPU")
             self.onnx_cuda = False
             detector_providers = ["CPUExecutionProvider"]
+            alpr_session_options = None
 
         if self.vehicle_model is None:
             from ultralytics import YOLO
@@ -361,8 +406,10 @@ class VehicleALPRPipeline:
                     detector_model=self.config.alpr_detector_model,
                     detector_conf_thresh=self.config.alpr_detector_conf_thresh,
                     detector_providers=detector_providers,
+                    detector_sess_options=alpr_session_options,
                     ocr_model=self.config.alpr_ocr_model,
                     ocr_device="cuda" if self.onnx_cuda else "cpu",
+                    ocr_sess_options=alpr_session_options,
                 )
             except Exception as e:
                 print(f"[LOAD FALLBACK] Using default ALPR models ({e})")
@@ -372,19 +419,21 @@ class VehicleALPRPipeline:
                     detector_model=self.config.alpr_detector_model,
                     detector_conf_thresh=self.config.alpr_detector_conf_thresh,
                     detector_providers=detector_providers,
+                    detector_sess_options=alpr_session_options,
                     ocr_model=self.config.alpr_ocr_model,
                     ocr_device="cuda" if self.onnx_cuda else "cpu",
+                    ocr_sess_options=alpr_session_options,
                 )
 
     def _build_vehicle_type_map(self) -> None:
         """Maps model class IDs to allowed vehicle_type values."""
         # Allowed vehicle_type values
-        self.allowed_vehicle_types = {"car", "rickshaw", "htv", "van", "pickup", "bike"}
+        self.allowed_vehicle_types = {"car", "rickshaw", "htv", "van", "pickup", "bike", "bus", "truck"}
         self.ignore_classes = set(getattr(self.config, "ignore_classes", ["other"]))
         self.conf_per_class = getattr(self.config, "conf_per_class", {})
 
         # COCO class ID mapping (car=2, motorcycle=3, bus=5, truck=7)
-        self.coco_to_type = {2: "car", 3: "bike", 5: "htv", 7: "htv"}
+        self.coco_to_type = {2: "car", 3: "bike", 5: "bus", 7: "truck"}
 
         # Determine if using COCO weights (80 classes, standard names)
         self.is_coco_model = len(self.vehicle_class_names) == 80 and all(
@@ -414,10 +463,17 @@ class VehicleALPRPipeline:
                 "motorcycle": "bike",
                 "motorbike": "bike",
                 "bicycle": "bike",
-                "truck": "htv",
-                "lorry": "htv",
-                "bus": "htv",
-                "coach": "htv",
+                "truck": "truck",
+                "lorry": "truck",
+                "bus": "bus",
+                "coach": "bus",
+                "coaster": "bus",
+                "htv": "htv",
+                "heavy vehicle": "htv",
+                "three wheeler": "rickshaw",
+                "three wheeler auto": "rickshaw",
+                "auto rickshaw": "rickshaw",
+                "chingchi": "rickshaw",
                 "van": "van",
                 "minivan": "van",
                 "highroof": "van",
@@ -457,12 +513,13 @@ class VehicleALPRPipeline:
         self,
         video_source: str | int | Path,
         start_frame: int,
+        continuous_preview: bool = False,
     ) -> cv2.VideoCapture | RTSPFrameReader:
         src_str = str(video_source)
         if isinstance(video_source, int) or src_str.isdigit():
             cap = cv2.VideoCapture(int(video_source))
         elif src_str.startswith(("rtsp://", "rtsps://")):
-            return RTSPFrameReader(src_str)
+            return RTSPFrameReader(src_str, continuous=continuous_preview)
         elif src_str.startswith(("http://", "https://")):
             # HTTP streams (MJPEG, HLS, etc.) - use FFMPEG backend
             os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "fflags;nobuffer|flags;low_delay"
@@ -479,14 +536,19 @@ class VehicleALPRPipeline:
             print(f"[INPUT WARNING] Could not seek to frame {start_frame}.")
         return cap
 
-    def _reconnect_rtsp(self, video_source: str, max_retries: int = 10) -> Optional[cv2.VideoCapture]:
+    def _reconnect_rtsp(
+        self,
+        video_source: str,
+        max_retries: int = 10,
+        continuous_preview: bool = False,
+    ) -> Optional[cv2.VideoCapture | RTSPFrameReader]:
         """Reconnect to RTSP/HTTP stream with exponential backoff."""
         backoff = 1.0
         max_backoff = 30.0
         for attempt in range(max_retries):
             print(f"[STREAM] Reconnecting attempt {attempt + 1}/{max_retries} (backoff {backoff:.1f}s)...")
             time.sleep(backoff)
-            cap = self._open_capture(video_source, 0)
+            cap = self._open_capture(video_source, 0, continuous_preview=continuous_preview)
             if cap.isOpened():
                 print(f"[STREAM] Reconnected successfully")
                 # Flush tracker on reconnect
@@ -587,6 +649,8 @@ class VehicleALPRPipeline:
             unresolved = unresolved[:max_per_pass]
 
         if not self.config.alpr_on_crops:
+            for t in unresolved:
+                self.tracker_manager.record_plate_search(t.track_id)
             preds = self.alpr.predict(frame)
             if preds:
                 self.tracker_manager.match_and_update_plates(preds, frame, frame_idx, self._extract_ocr_confidences)
@@ -615,15 +679,17 @@ class VehicleALPRPipeline:
             else:
                 v_crop_scaled = v_crop
 
+            self.tracker_manager.record_plate_search(t.track_id)
             for item in self.alpr.predict(v_crop_scaled):
-                if not (item.ocr and item.ocr.text):
-                    continue
                 pb = item.detection.bounding_box
                 px1 = max(0, int(pb.x1 / scale))
                 py1 = max(0, int(pb.y1 / scale))
                 px2 = min(v_crop.shape[1], int(pb.x2 / scale))
                 py2 = min(v_crop.shape[0], int(pb.y2 / scale))
                 plate_crop = v_crop[py1:py2, px1:px2].copy()
+                self.tracker_manager.record_track_plate_detection(
+                    t.track_id, float(item.detection.confidence), plate_crop
+                )
 
                 pfx1, pfy1, pfx2, pfy2 = cx1 + px1, cy1 + py1, cx1 + px2, cy1 + py2
                 if t.raw_box is not None and t.current_frame_candidate is not None:
@@ -645,6 +711,9 @@ class VehicleALPRPipeline:
                             "clipped_bottom": bool(ry2 >= float(hf) - 3.0),
                             "unclipped": cur_unclipped,
                         }
+
+                if not (item.ocr and item.ocr.text):
+                    continue
 
                 raw_text, ocr_conf, char_confs = self._extract_ocr_confidences(item.ocr, plate_crop, frame_idx)
                 self.tracker_manager.update_track_plate(
@@ -684,6 +753,8 @@ class VehicleALPRPipeline:
             self.event_bus.replay_outbox()
 
         cap = None
+        raw_preview_stop = threading.Event()
+        raw_preview_thread = None
         writer, raw_output_path, frames_written = None, None, 0
         frame_idx = 0
         prof = {"detect": 0.0, "track": 0.0, "alpr": 0.0, "render": 0.0}
@@ -697,7 +768,52 @@ class VehicleALPRPipeline:
         last_frame_time = time.perf_counter()
 
         try:
-            cap = self._open_capture(video_source, start_frame)
+            cap = self._open_capture(
+                video_source,
+                start_frame,
+                continuous_preview=self.relay_sink is not None,
+            )
+            if self.relay_sink:
+                relay_sink = self.relay_sink
+
+                def relay_raw_rtsp_frames() -> None:
+                    preview_capture = None
+                    frame_sequence = 0
+                    frame_interval = 1.0 / max(1, relay_sink.preview_fps)
+                    last_published_at = 0.0
+                    while not raw_preview_stop.is_set():
+                        if last_published_at:
+                            wait = frame_interval - (time.monotonic() - last_published_at)
+                            if wait > 0 and raw_preview_stop.wait(wait):
+                                break
+                        current_capture = cap
+                        if not isinstance(current_capture, RTSPFrameReader):
+                            raw_preview_stop.wait(0.1)
+                            continue
+                        if current_capture is not preview_capture:
+                            preview_capture = current_capture
+                            frame_sequence = 0
+                        latest = current_capture.latest_frame(frame_sequence, timeout=0.5)
+                        if latest is None:
+                            continue
+                        frame_sequence, frame = latest
+                        if current_capture is cap and not raw_preview_stop.is_set():
+                            with self._preview_tracks_lock:
+                                tracks = (
+                                    self._preview_tracks
+                                    if time.monotonic() - self._preview_tracks_updated_at <= 1.5
+                                    else ()
+                                )
+                            relay_sink.publish_frame(_annotate_vehicle_preview(frame, tracks))
+                            last_published_at = time.monotonic()
+
+                raw_preview_thread = threading.Thread(
+                    target=relay_raw_rtsp_frames,
+                    name=f"rtsp-preview-{self.config.camera_id}",
+                    daemon=True,
+                )
+                raw_preview_thread.start()
+
             width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
             height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
             fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
@@ -713,6 +829,8 @@ class VehicleALPRPipeline:
             rolling_fps, fps_t0, fps_cnt = fps, time.time(), 0
             loop_count = 0
             dropped_frames = 0
+            inference_interval = max(1, int(getattr(self.config, "vehicle_inference_interval", 1)))
+            active_ids: set[int] = set()
             is_rtsp = isinstance(video_source, str) and video_source.startswith(("rtsp://", "http://", "https://", "rtsps://"))
             if getattr(self.config, "simulate_realtime", False) and not is_rtsp:
                 frame_interval = 1.0 / fps
@@ -741,7 +859,10 @@ class VehicleALPRPipeline:
                             continue
                         print(f"[RTSP] Read failed, attempting reconnect...")
                         cap.release()
-                        cap = self._reconnect_rtsp(str(video_source))
+                        cap = self._reconnect_rtsp(
+                            str(video_source),
+                            continuous_preview=self.relay_sink is not None,
+                        )
                         if cap is None:
                             print(f"[RTSP] Reconnection failed after max retries")
                             break
@@ -782,61 +903,71 @@ class VehicleALPRPipeline:
                     rolling_fps = fps_cnt / (now_t - fps_t0)
                     fps_cnt, fps_t0 = 0, now_t
 
-                # 1. Single-pass Vehicle Detection
-                t0 = time.perf_counter()
-                # Use vehicle_classes from config for COCO, or all classes for custom model
-                det_classes = self.config.vehicle_classes if self.is_coco_model else None
-                det_res = self.vehicle_model.predict(
-                    source=frame,
-                    classes=det_classes,
-                    conf=self.config.vehicle_conf_thresh,
-                    imgsz=self.config.vehicle_imgsz,
-                    device=self.vehicle_device,
-                    half=self.torch_cuda and self.config.vehicle_half_precision,
-                    verbose=False,
-                )
-                prof["detect"] += time.perf_counter() - t0
+                # 1. Vehicle detection and tracking on sampled frames only.
+                run_inference = (frame_idx - 1) % inference_interval == 0
+                if run_inference:
+                    t0 = time.perf_counter()
+                    det_classes = self.config.vehicle_classes if self.is_coco_model else None
+                    det_res = self.vehicle_model.predict(
+                        source=frame,
+                        classes=det_classes,
+                        conf=self.config.vehicle_conf_thresh,
+                        imgsz=self.config.vehicle_imgsz,
+                        device=self.vehicle_device,
+                        half=self.torch_cuda and self.config.vehicle_half_precision,
+                        verbose=False,
+                    )
+                    prof["detect"] += time.perf_counter() - t0
 
-                # 2. ByteTrack Association (1:1 raw box via det index)
-                t0 = time.perf_counter()
-                active_ids: set[int] = set()
-                if det_res and det_res[0].boxes is not None:
-                    boxes_obj = det_res[0].boxes
-                    raw_xyxys = boxes_obj.xyxy.cpu().tolist()
-                    raw_cls = boxes_obj.cls.cpu().tolist() if boxes_obj.cls is not None else []
-                    raw_conf = boxes_obj.conf.cpu().tolist() if boxes_obj.conf is not None else []
-                    tracks = self.byte_tracker.update(boxes_obj.cpu().numpy(), frame)
+                    t0 = time.perf_counter()
+                    current_ids: set[int] = set()
+                    if det_res and det_res[0].boxes is not None:
+                        boxes_obj = det_res[0].boxes
+                        raw_xyxys = boxes_obj.xyxy.cpu().tolist()
+                        raw_cls = boxes_obj.cls.cpu().tolist() if boxes_obj.cls is not None else []
+                        raw_conf = boxes_obj.conf.cpu().tolist() if boxes_obj.conf is not None else []
+                        tracks = self.byte_tracker.update(boxes_obj.cpu().numpy(), frame)
 
-                    if len(tracks) > 0:
-                        k_boxes = [row[:4].tolist() for row in tracks]
-                        scores = [float(row[5]) for row in tracks]
-                        clean_boxes, _ = filter_nested_boxes(k_boxes, scores, self.config.box_containment_thresh)
-                        clean_arr = np.array(clean_boxes) if clean_boxes else np.empty((0, 4))
+                        if len(tracks) > 0:
+                            k_boxes = [row[:4].tolist() for row in tracks]
+                            scores = [float(row[5]) for row in tracks]
+                            clean_boxes, _ = filter_nested_boxes(k_boxes, scores, self.config.box_containment_thresh)
+                            clean_arr = np.array(clean_boxes) if clean_boxes else np.empty((0, 4))
 
-                        for row in tracks:
-                            k_box = [float(v) for v in row[:4]]
-                            if len(clean_arr) > 0 and any(np.allclose(k_box, cb, atol=2.0) for cb in clean_arr):
-                                t_id = int(row[4])
-                                det_idx = int(row[7]) if len(row) > 7 else -1
-                                r_box = raw_xyxys[det_idx] if 0 <= det_idx < len(raw_xyxys) else k_box
+                            for row in tracks:
+                                k_box = [float(v) for v in row[:4]]
+                                if len(clean_arr) > 0 and any(np.allclose(k_box, cb, atol=2.0) for cb in clean_arr):
+                                    t_id = int(row[4])
+                                    det_idx = int(row[7]) if len(row) > 7 else -1
+                                    r_box = raw_xyxys[det_idx] if 0 <= det_idx < len(raw_xyxys) else k_box
 
-                                # Resolve vehicle type for this detection
-                                vehicle_type = None
-                                if 0 <= det_idx < len(raw_cls):
-                                    cls_id = int(raw_cls[det_idx])
-                                    det_conf = float(raw_conf[det_idx]) if det_idx < len(raw_conf) else self.config.vehicle_conf_thresh
-                                    vehicle_type = self._resolve_vehicle_type(cls_id, det_conf)
+                                    vehicle_type = None
+                                    if 0 <= det_idx < len(raw_cls):
+                                        cls_id = int(raw_cls[det_idx])
+                                        det_conf = float(raw_conf[det_idx]) if det_idx < len(raw_conf) else self.config.vehicle_conf_thresh
+                                        vehicle_type = self._resolve_vehicle_type(cls_id, det_conf)
 
-                                if vehicle_type is not None:
-                                    active_ids.add(t_id)
-                                    self.tracker_manager.update_track(t_id, k_box, frame, frame_idx, raw_det_box=r_box, vehicle_type=vehicle_type, det_conf=det_conf)
+                                    if vehicle_type is not None:
+                                        current_ids.add(t_id)
+                                        self.tracker_manager.update_track(t_id, k_box, frame, frame_idx, raw_det_box=r_box, vehicle_type=vehicle_type, det_conf=det_conf)
 
-                self.tracker_manager.mark_disappeared_tracks(active_ids)
-                prof["track"] += time.perf_counter() - t0
+                    self.tracker_manager.mark_disappeared_tracks(current_ids)
+                    active_ids = current_ids
+                    preview_tracks = []
+                    for track_id in active_ids:
+                        track = self.tracker_manager.tracks.get(track_id)
+                        if track is not None and track.raw_box is not None:
+                            preview_tracks.append(
+                                (track_id, track.vehicle_type or "vehicle", tuple(track.raw_box))
+                            )
+                    with self._preview_tracks_lock:
+                        self._preview_tracks = tuple(preview_tracks)
+                        self._preview_tracks_updated_at = time.monotonic()
+                    prof["track"] += time.perf_counter() - t0
 
                 # 3. FastALPR OCR (every K frames on unresolved tracks)
                 t0 = time.perf_counter()
-                if frame_idx % self.config.alpr_frame_interval == 0:
+                if run_inference and (frame_idx - 1) % self.config.alpr_frame_interval == 0:
                     self._run_alpr_for_tracks(frame, active_ids, frame_idx)
                 prof["alpr"] += time.perf_counter() - t0
 
@@ -854,7 +985,10 @@ class VehicleALPRPipeline:
                 # 5. Render & write video / preview
                 t0 = time.perf_counter()
                 annotated = None
-                if self.config.save_video or self.config.show_preview or self.relay_sink:
+                relay_needs_annotated = (
+                    self.relay_sink is not None and not isinstance(cap, RTSPFrameReader)
+                )
+                if writer is not None or self.preview_worker is not None or relay_needs_annotated:
                     annotated = self._render_frame(frame, live_fps=rolling_fps)
                     if writer is not None:
                         writer.write(annotated)
@@ -865,7 +999,7 @@ class VehicleALPRPipeline:
                             print("[INFO] Preview closed by user.")
                             break
                     # Relay frame to service
-                    if self.relay_sink and annotated is not None:
+                    if relay_needs_annotated and annotated is not None:
                         self.relay_sink.publish_frame(annotated)
                 prof["render"] += time.perf_counter() - t0
 
@@ -880,6 +1014,9 @@ class VehicleALPRPipeline:
             run_status = "failed"
             raise
         finally:
+            raw_preview_stop.set()
+            if raw_preview_thread is not None and raw_preview_thread.is_alive():
+                raw_preview_thread.join(timeout=1.0)
             if cap is not None:
                 cap.release()
             if self.preview_worker is not None:

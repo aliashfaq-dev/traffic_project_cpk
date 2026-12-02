@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS public.events (
   number_plate               text,
   number_plate_confidence    real,
   vehicle_type               text NOT NULL
-    CHECK (vehicle_type IN ('car', 'rickshaw', 'htv', 'van', 'pickup', 'bike')),
+    CHECK (vehicle_type IN ('car', 'rickshaw', 'htv', 'van', 'pickup', 'bike', 'bus', 'truck')),
   analysis_status            text NOT NULL DEFAULT 'pending',
   analysis                   jsonb,
   analysis_updated_at        timestamptz,

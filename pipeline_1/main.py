@@ -224,9 +224,9 @@ def supervise(
                 "--output-dir",
                 str(output_dir),
                 "--preview-fps",
-                "20",
+                "40",
                 "--preview-width",
-                "0",
+                "960",
                 "--require-relay",
             ]
             worker_env = os.environ.copy()

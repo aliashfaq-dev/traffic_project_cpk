@@ -12,7 +12,9 @@ import config
 
 log = logging.getLogger("pipeline_2.worker")
 ANALYSIS_STAGES = ("color", "make_model", "damage")
-P2_VEHICLE_TYPES = ("car", "van", "pickup")
+P2_VEHICLE_TYPES = ("car", "rickshaw", "htv", "van", "pickup", "bike", "bus", "truck")
+P2_MAKE_MODEL_TYPES = {"car"}
+P2_DAMAGE_TYPES = {"car", "van", "pickup"}
 
 POLL_SECONDS = max(0.1, float(os.getenv("PIPELINE2_POLL_SECONDS", "1")))
 LEASE_SECONDS = max(60, int(os.getenv("PIPELINE2_LEASE_SECONDS", "900")))
@@ -45,7 +47,7 @@ FROM candidate
 WHERE event.event_time = candidate.event_time
   AND event.event_id = candidate.event_id
 RETURNING event.event_id, event.camera_id, event.event_time,
-          event.snapshot_vehicle, event.storage, event.analysis,
+          event.snapshot_vehicle, event.storage, event.analysis, event.vehicle_type,
           event.analysis_stage, event.analysis_attempts, event.analysis_updated_at;
 """
 
@@ -191,6 +193,9 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
 
         from main import analyze_color, analyze_damage, analyze_make_model, save_event
 
+        vehicle_type = event.get("vehicle_type")
+        if vehicle_type not in P2_VEHICLE_TYPES:
+            raise ValueError(f"Event {event_id} has unsupported vehicle type {vehicle_type!r}")
         prior_analysis = event.get("analysis") or {}
         if not isinstance(prior_analysis, dict):
             raise TypeError(f"Event {event_id} has a non-object analysis value")
@@ -221,7 +226,17 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
             0 if completed_stage == "pending" else ANALYSIS_STAGES.index(completed_stage) + 1
         )
         for stage in ANALYSIS_STAGES[next_stage_index:]:
-            stage_result = stage_functions[stage](str(snapshot_path), strict=True)
+            if stage == "make_model" and vehicle_type not in P2_MAKE_MODEL_TYPES:
+                stage_result = {
+                    "make": None,
+                    "make_confidence": None,
+                    "model": None,
+                    "model_confidence": None,
+                }
+            elif stage == "damage" and vehicle_type not in P2_DAMAGE_TYPES:
+                stage_result = {"damage": None, "damage_confidence": None}
+            else:
+                stage_result = stage_functions[stage](str(snapshot_path), strict=True)
             result.update(stage_result)
             result["analysis_stage"] = stage
             save_event(result, config.results_file_for_event(event_id))

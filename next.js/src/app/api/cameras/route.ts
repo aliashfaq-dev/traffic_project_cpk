@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authorize } from "@/lib/auth-server";
 import { query } from "@/lib/db";
+import { listStreamsWithStatus, pipelineFetch } from "@/lib/pipeline";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,13 +37,16 @@ export async function GET(request: Request) {
               COALESCE(c.location, '') AS location, c.source_type, c.enabled,
               c.pipeline_id, c.instance_id, c.is_active,
               (c.rtsp_url IS NOT NULL AND c.rtsp_url <> '') AS rtsp_configured,
-              s.state AS runtime_state, s.fps
+              s.state AS runtime_state, s.fps, s.last_error
        FROM public.cameras c
        LEFT JOIN public.camera_status s ON s.camera_id = c.camera_id
-       WHERE c.is_active
        ORDER BY c.name, c.camera_id`,
     );
-    return NextResponse.json({ cameras: result.rows });
+    const cameras = result.rows.filter((camera) => camera.is_active);
+    const inactiveCameraIds = result.rows
+      .filter((camera) => !camera.is_active)
+      .map((camera) => camera.camera_id);
+    return NextResponse.json({ cameras, inactive_camera_ids: inactiveCameraIds });
   } catch {
     return NextResponse.json({ error: "Could not load camera settings." }, { status: 503 });
   }
@@ -92,5 +96,44 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, camera_id: camera.camera_id }, { status: 201 });
   } catch {
     return NextResponse.json({ error: "Could not save this camera to PostgreSQL." }, { status: 503 });
+  }
+}
+
+export async function DELETE(request: Request) {
+  const auth = await authorize(request, { admin: true });
+  if ("response" in auth) return auth.response;
+
+  let removedTestStreams = 0;
+  let testStreamCleanupFailed = false;
+  try {
+    const streams = await listStreamsWithStatus();
+    for (const stream of streams) {
+      await pipelineFetch(`/streams/${encodeURIComponent(stream.id)}`, { method: "DELETE" });
+      removedTestStreams += 1;
+    }
+  } catch {
+    testStreamCleanupFailed = true;
+  }
+
+  try {
+    const result = await query(
+      `UPDATE public.cameras
+       SET is_active = false, enabled = false
+       WHERE is_active
+       RETURNING camera_id`,
+    );
+    return NextResponse.json({
+      ok: true,
+      removed_camera_sources: result.rowCount ?? result.rows.length,
+      removed_test_streams: removedTestStreams,
+      ...(testStreamCleanupFailed
+        ? { warning: "Production sources were removed, but some standalone test streams may remain. Retry after Pipeline 1 is reachable." }
+        : {}),
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Could not remove production camera sources. Standalone test streams may already have been removed; retry to finish." },
+      { status: 503 },
+    );
   }
 }
