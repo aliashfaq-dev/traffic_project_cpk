@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0",
+  "image": "images/karachi_cam_01/frame_000123.jpg",
+  "group_id": "src_anon_014_track_0082",
+  "split": "train",
+  "source": {
+    "source_id": "src_anon_014",
+    "camera_id_pseudonym": "cam_karachi_01",
+    "city": "Karachi",
+    "capture_date": "2026-01-15",
+    "permission_reference": "AUTH-EXAMPLE-001"
+  },
+  "capture": {
+    "view": "front",
+    "time_of_day": "day",
+    "weather": "clear",
+    "camera_resolution": [1920, 1080]
+  },
+  "vehicle": {
+    "bbox": [0.18, 0.20, 0.82, 0.91],
+    "vehicle_type": "car",
+    "vehicle_type_assessability": "assessable",
+    "make": "Suzuki",
+    "model": "Alto",
+    "generation": null,
+    "make_model_assessability": "assessable",
+    "color": "white",
+    "color_assessability": "assessable"
+  },
+  "damage": [
+    {
+      "label": "dent",
+      "bbox": [0.63, 0.57, 0.69, 0.65],
+      "visibility": "clear",
+      "location": "front_body",
+      "text_visible": false,
+      "text_readable": false,
+      "text_transcription": null,
+      "notes": "Example only; use human-verified visible damage."
+    }
+  ],
+  "decorations": [
+    {
+      "label": "rear_view_mirror_hanger",
+      "bbox": [0.49, 0.31, 0.51, 0.38],
+      "visibility": "partial",
+      "location": "rear_view_mirror",
+      "text_visible": true,
+      "text_readable": false,
+      "text_transcription": null,
+      "notes": "Example only. Do not infer MashaAllah/dua subtype unless the object and writing are clearly visible."
+    }
+  ],
+  "image_quality": {
+    "assessability": "usable",
+    "issues": []
+  }
+}

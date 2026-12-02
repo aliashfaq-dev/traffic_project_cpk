@@ -1,0 +1,74 @@
+# Canonical IDs for the first Pakistan-focused taxonomy release.
+# Add a class only when enough independently sourced, human-verified examples exist.
+# Generation IDs are visual groupings, not claims about model year.
+
+Toyota:
+  Corolla:
+    - E100
+    - E120
+    - E140
+    - E160
+    - E210
+  Yaris: [XP150]
+  Vitz: [XP10, XP90, XP130]
+  Passo: [KGC10, NGC30, M700]
+  Aqua: [NHP10, MXPK10]
+  Prius: [NHW20, ZVW30, ZVW50]
+  Fortuner: [AN50, AN150]
+  Hilux: [AN10, AN20, AN120, AN130]
+  Prado: [J90, J120, J150]
+
+Honda:
+  Civic: [EK, ES, FD, FB, FC, FE]
+  City: [SX8, GD, GM2, GM6, GM7]
+  BR-V: [DG1, DG3]
+  Vezel: [RU, RV]
+  HR-V: [RU, RV]
+
+Suzuki:
+  Alto: [SS80, HA12, HA24, HA25, HA36, HA37, Pakistan_2019_plus]
+  Cultus: [SF310, Pakistan_2000_2017, Pakistan_2017_plus]
+  Swift: [RS, ZC, Pakistan_2022_plus]
+  Wagon_R: [MH34, MH55, Pakistan_2014_plus]
+  Mehran: [Pakistan_Mehran]
+  Bolan: [Pakistan_Bolan]
+  Every: [DA64, DA17]
+  Ravi: [Pakistan_Ravi]
+  APV: [GC]
+
+Kia:
+  Sportage: [QL, NQ5]
+  Picanto: [JA]
+  Sorento: [UM, MQ4]
+  Stonic: [YB]
+
+Hyundai:
+  Tucson: [TL, NX4]
+  Elantra: [AD, CN7]
+  Sonata: [LF, DN8]
+  Santro: [Pakistan_Santro]
+  Porter: [H100]
+
+Changan:
+  Alsvin: [L301]
+  Oshan_X7: [UNI_K]
+  Karvaan: [M201]
+
+MG:
+  HS: [AS33]
+  ZS: [ZS1]
+
+Haval:
+  Jolion: [H2]
+  H6: [H6_Gen3]
+
+Proton:
+  Saga: [BT3]
+  X70: [SX11]
+
+Isuzu:
+  D_Max: [RT50, RG]
+  N_Series: [N_Series]
+
+Other:
+  Unknown_or_unverified: []
