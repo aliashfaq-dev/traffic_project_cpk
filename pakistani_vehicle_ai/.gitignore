@@ -1,0 +1,12 @@
+datasets/
+manifests/*.jsonl
+runs/
+outputs/
+*.pt
+*.pth
+*.onnx
+*.engine
+*.xml
+*.bin
+__pycache__/
+.venv/

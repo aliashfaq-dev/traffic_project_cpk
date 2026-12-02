@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pakistani-vehicle-ai/annotation.schema.json",
+  "title": "Pakistani Vehicle Image Annotation",
+  "type": "object",
+  "required": ["schema_version", "image", "group_id", "split", "vehicle", "damage", "decorations", "image_quality"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "image": {"type": "string", "minLength": 1, "description": "Relative path under dataset root; do not use absolute paths."},
+    "group_id": {"type": "string", "minLength": 1, "description": "Stable vehicle track/source-session grouping key for leakage-safe splits."},
+    "split": {"enum": ["train", "validation", "test"]},
+    "source": {
+      "type": "object",
+      "properties": {
+        "source_id": {"type": "string"},
+        "camera_id_pseudonym": {"type": "string"},
+        "city": {"type": "string"},
+        "capture_date": {"type": "string", "format": "date"},
+        "permission_reference": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "capture": {
+      "type": "object",
+      "properties": {
+        "view": {"enum": ["front", "front_left", "front_right", "left_side", "right_side", "rear_left", "rear_right", "rear", "cabin", "unknown"]},
+        "time_of_day": {"enum": ["day", "night", "dawn_dusk", "unknown"]},
+        "weather": {"enum": ["clear", "cloudy", "rain", "fog_dust", "unknown"]},
+        "camera_resolution": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 1}, {"type": "integer", "minimum": 1}], "minItems": 2, "maxItems": 2}
+      },
+      "additionalProperties": false
+    },
+    "vehicle": {
+      "type": "object",
+      "required": ["bbox", "vehicle_type", "vehicle_type_assessability", "make", "model", "generation", "make_model_assessability", "color", "color_assessability"],
+      "properties": {
+        "bbox": {"$ref": "#/$defs/box"},
+        "vehicle_type": {"type": ["string", "null"]},
+        "vehicle_type_assessability": {"$ref": "#/$defs/assessability"},
+        "make": {"type": ["string", "null"]},
+        "model": {"type": ["string", "null"]},
+        "generation": {"type": ["string", "null"]},
+        "make_model_assessability": {"$ref": "#/$defs/assessability"},
+        "color": {"type": ["string", "null"]},
+        "color_assessability": {"$ref": "#/$defs/assessability"}
+      },
+      "additionalProperties": false
+    },
+    "damage": {"type": "array", "items": {"$ref": "#/$defs/visualObject"}},
+    "decorations": {"type": "array", "items": {"$ref": "#/$defs/visualObject"}},
+    "image_quality": {
+      "type": "object",
+      "required": ["assessability", "issues"],
+      "properties": {
+        "assessability": {"enum": ["usable", "not_assessable"]},
+        "issues": {"type": "array", "items": {"enum": ["motion_blur", "low_light", "glare", "reflection", "occluded", "too_small", "cropped", "compression", "dirty_lens"]}}
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "box": {
+      "type": "array",
+      "prefixItems": [
+        {"type": "number", "minimum": 0, "maximum": 1},
+        {"type": "number", "minimum": 0, "maximum": 1},
+        {"type": "number", "minimum": 0, "maximum": 1},
+        {"type": "number", "minimum": 0, "maximum": 1}
+      ],
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "point": {
+      "type": "array",
+      "prefixItems": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "number", "minimum": 0, "maximum": 1}],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "assessability": {"enum": ["assessable", "not_assessable"]},
+    "visualObject": {
+      "type": "object",
+      "required": ["label", "bbox", "visibility"],
+      "properties": {
+        "label": {"type": "string", "minLength": 1},
+        "bbox": {"$ref": "#/$defs/box"},
+        "polygon": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 3},
+        "visibility": {"enum": ["clear", "partial", "occluded", "too_small", "not_visible"]},
+        "location": {"enum": ["front_body", "rear_body", "side_body", "windshield", "rear_glass", "roof", "wheel", "rear_view_mirror", "dashboard", "cabin", "unknown"]},
+        "text_visible": {"type": "boolean"},
+        "text_readable": {"type": "boolean"},
+        "text_transcription": {"type": ["string", "null"], "description": "Optional human-verified OCR ground truth only; do not guess."},
+        "notes": {"type": "string"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,103 @@
+taxonomy_version: "1.0.0"
+
+vehicle_types:
+  - car
+  - rickshaw
+  - motorcycle
+  - bus
+  - truck
+  - pickup
+  - van
+  - tractor
+  - other_vehicle
+
+colors:
+  - white
+  - black
+  - silver
+  - grey
+  - red
+  - blue
+  - brown
+  - beige
+  - green
+  - maroon
+  - gold
+  - yellow
+  - orange
+  - other
+
+makes:
+  - Toyota
+  - Honda
+  - Suzuki
+  - Kia
+  - Hyundai
+  - Changan
+  - MG
+  - Haval
+  - Proton
+  - Isuzu
+  - Mitsubishi
+  - Nissan
+  - Mazda
+  - Daihatsu
+  - Mercedes-Benz
+  - BMW
+  - Other
+
+damage:
+  - dent
+  - scratch
+  - paint_peel
+  - rust
+  - bumper_crack
+  - bumper_detached
+  - broken_headlight
+  - broken_taillight
+  - cracked_windshield
+  - broken_side_mirror
+  - body_panel_crack
+  - missing_part
+  - other_damage
+
+decorations_exterior:
+  - sticker_decal
+  - windshield_sticker
+  - rear_glass_sticker
+  - spoiler
+  - body_kit
+  - roof_rack
+  - modified_wheel
+  - window_tint_visual
+  - bumper_accessory
+  - mud_flap
+  - other_exterior_accessory
+
+decorations_interior:
+  - rear_view_mirror_hanger
+  - mashallah_calligraphy
+  - dua_or_ayat_card
+  - tasbeeh_prayer_beads
+  - tassel_or_thread
+  - air_freshener_hanging
+  - plush_toy_or_charm
+  - other_mirror_hanger
+  - dashboard_ornament
+  - dashboard_tasbeeh_or_beads
+  - dashboard_sticker_or_calligraphy
+  - seat_cover
+  - steering_wheel_cover
+  - interior_led_or_ambient_light
+  - other_interior_accessory
+
+assessability:
+  - assessable
+  - not_assessable
+
+visibility:
+  - clear
+  - partial
+  - occluded
+  - too_small
+  - not_visible

@@ -1,0 +1,32 @@
+# Example YOLO dataset config. Update path to your local dataset root.
+# Use separate cabin/interior images when mirror hangers are too small in wide shots.
+path: ../datasets/pk_cars/detection/decorations
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: sticker_decal
+  1: windshield_sticker
+  2: rear_glass_sticker
+  3: spoiler
+  4: body_kit
+  5: roof_rack
+  6: modified_wheel
+  7: window_tint_visual
+  8: bumper_accessory
+  9: mud_flap
+  10: rear_view_mirror_hanger
+  11: mashallah_calligraphy
+  12: dua_or_ayat_card
+  13: tasbeeh_prayer_beads
+  14: tassel_or_thread
+  15: air_freshener_hanging
+  16: plush_toy_or_charm
+  17: other_mirror_hanger
+  18: dashboard_ornament
+  19: dashboard_tasbeeh_or_beads
+  20: dashboard_sticker_or_calligraphy
+  21: seat_cover
+  22: steering_wheel_cover
+  23: interior_led_or_ambient_light
+  24: other_interior_accessory

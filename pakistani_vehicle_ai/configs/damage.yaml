@@ -1,0 +1,19 @@
+# Example YOLO dataset config. Update path to your local dataset root.
+path: ../datasets/pk_cars/detection/damage
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: dent
+  1: scratch
+  2: paint_peel
+  3: rust
+  4: bumper_crack
+  5: bumper_detached
+  6: broken_headlight
+  7: broken_taillight
+  8: cracked_windshield
+  9: broken_side_mirror
+  10: body_panel_crack
+  11: missing_part
+  12: other_damage
