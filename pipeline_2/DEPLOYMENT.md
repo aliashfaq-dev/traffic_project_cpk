@@ -103,9 +103,20 @@ After configuring the variables above, set `daemons.pipeline-two.instances` to
 lock to prevent duplicate consumers. Its local cache is disposable; PostgreSQL
 and S3 remain the durable sources of truth.
 
-## Vercel usage note
+## Vercel Hobby plan limit
 
-Daemons are in public beta. Review your team's Daemon CPU and provisioned-memory
-usage in Vercel before leaving the worker running continuously. The current
-Hobby allowance is limited; a model worker with 2 GiB provisioned memory can
-exceed the included monthly memory-hours if kept on 24/7.
+Vercel's published Hobby allowance includes 5 Daemon active-CPU hours and
+420 GB-hours of provisioned memory per month. This daemon requests 2 GiB, so
+running it continuously for a 30-day month would use about 1,440 GB-hours
+(2 GiB x 720 hours), well above the Hobby allowance. Hobby cannot purchase
+additional usage. That is why the daemon's `instances` map is empty for now.
+
+To run Pipeline 2 24/7 on Vercel, review the Pro plan and usage charges, then
+set `daemons.pipeline-two.instances` to `{ "iad1": 1 }` after adding all
+production variables. Otherwise, run the same Docker image on a persistent VPS
+or background-worker host and keep Vercel for the frontend/API.
+
+The Vercel FastAPI service uses the lightweight `pipeline_1/requirements.txt`.
+The camera host installs both `requirements.txt` and
+`requirements-worker.txt`; the Windows and Linux launchers do this
+automatically.
