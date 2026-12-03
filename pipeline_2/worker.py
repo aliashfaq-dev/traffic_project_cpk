@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import time
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -46,9 +47,10 @@ SET analysis_status = 'processing',
 FROM candidate
 WHERE event.event_time = candidate.event_time
   AND event.event_id = candidate.event_id
-RETURNING event.event_id, event.camera_id, event.event_time,
-          event.snapshot_vehicle, event.storage, event.analysis, event.vehicle_type,
-          event.analysis_stage, event.analysis_attempts, event.analysis_updated_at;
+RETURNING event.event_id, event.camera_id, event.event_time, event.event_date,
+          event.snapshot_vehicle, event.storage, event.s3_bucket, event.vehicle_key,
+          event.analysis, event.vehicle_type, event.analysis_stage,
+          event.analysis_attempts, event.analysis_updated_at;
 """
 
 
@@ -61,6 +63,46 @@ def snapshot_path_for_event(camera_id: str, snapshot_vehicle: str) -> Path:
     if snapshot_path.parent != snapshots_dir:
         raise ValueError("snapshot_vehicle must stay inside the shared snapshots folder")
     return snapshot_path
+
+
+def download_snapshot_from_s3(event: Dict[str, Any]) -> Path:
+    """Download a Pipeline 1 S3 snapshot into this daemon's temporary cache."""
+    bucket = event.get("s3_bucket") or os.getenv("S3_BUCKET")
+    key = event.get("vehicle_key")
+    if not bucket or not key:
+        raise ValueError(
+            "S3 event is missing s3_bucket or vehicle_key; check Pipeline 1 S3 configuration."
+        )
+
+    filename = event.get("snapshot_vehicle") or Path(key).name
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".png", ".jpg", ".jpeg"}:
+        raise ValueError("S3 vehicle snapshot must be a PNG or JPEG file")
+
+    cache_dir = Path(config.OUTPUT_ROOT) / "worker-cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(prefix="pipeline2-", suffix=suffix, dir=cache_dir)
+    os.close(fd)
+    temporary_path = Path(temporary_name)
+
+    try:
+        import boto3
+
+        endpoint_url = os.getenv("AWS_ENDPOINT_URL_S3") or None
+        client = boto3.client(
+            "s3",
+            endpoint_url=endpoint_url,
+            aws_access_key_id=os.getenv("AWS_ACCESS_KEY_ID") or None,
+            aws_secret_access_key=os.getenv("AWS_SECRET_ACCESS_KEY") or None,
+            region_name=os.getenv("AWS_REGION", "us-east-2"),
+        )
+        client.download_file(str(bucket), str(key), str(temporary_path))
+        if not temporary_path.is_file() or temporary_path.stat().st_size == 0:
+            raise RuntimeError(f"S3 returned an empty vehicle snapshot: s3://{bucket}/{key}")
+        return temporary_path
+    except Exception:
+        temporary_path.unlink(missing_ok=True)
+        raise
 
 
 def claim_next_event(connection: Any, row_factory: Any) -> Optional[Dict[str, Any]]:
@@ -183,11 +225,18 @@ def _mark_already_analyzed(connection: Any, event: Dict[str, Any]) -> None:
 def process_event(connection: Any, event: Dict[str, Any]) -> None:
     event_id = event["event_id"]
     camera_id = event["camera_id"]
+    snapshot_path: Optional[Path] = None
+    downloaded_snapshot = False
     try:
-        if event["storage"] != "local":
-            raise ValueError(f"Pipeline 2 worker cannot read storage mode {event['storage']!r}")
+        storage = event.get("storage") or "local"
+        if storage == "local":
+            snapshot_path = snapshot_path_for_event(camera_id, event["snapshot_vehicle"])
+        elif storage == "s3":
+            snapshot_path = download_snapshot_from_s3(event)
+            downloaded_snapshot = True
+        else:
+            raise ValueError(f"Pipeline 2 worker cannot read storage mode {storage!r}")
 
-        snapshot_path = snapshot_path_for_event(camera_id, event["snapshot_vehicle"])
         if not snapshot_path.is_file():
             raise FileNotFoundError(f"Vehicle snapshot does not exist: {snapshot_path}")
 
@@ -255,6 +304,9 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
     except Exception as exc:
         log.exception("Analysis failed for event=%s camera=%s", event_id, camera_id)
         _record_failure(connection, event, exc)
+    finally:
+        if downloaded_snapshot and snapshot_path is not None:
+            snapshot_path.unlink(missing_ok=True)
 
 
 def run_worker() -> None:
