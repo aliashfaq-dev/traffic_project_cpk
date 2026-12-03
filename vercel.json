@@ -1,3 +1,4 @@
+
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
@@ -5,11 +6,11 @@
       "root": "next.js",
       "framework": "nextjs"
     },
-    "pipeline_1": {
+    "pipeline-one": {
       "root": "pipeline_1",
       "framework": "fastapi"
     },
-    "pipeline_2": {
+    "pipeline-two": {
       "root": "pipeline_2",
       "runtime": "python"
     }
