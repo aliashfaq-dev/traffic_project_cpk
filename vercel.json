@@ -38,6 +38,12 @@
   },
   "rewrites": [
     {
+      "source": "/internal/ingest/(.*)",
+      "destination": {
+        "service": "pipeline-one"
+      }
+    },
+    {
       "source": "/(.*)",
       "destination": {
         "service": "nextjs"
