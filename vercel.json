@@ -27,9 +27,7 @@
         "python",
         "worker.py"
       ],
-      "instances": {
-        "iad1": 1
-      },
+      "instances": {},
       "resources": {
         "requests": {
           "memory": "2Gi"
