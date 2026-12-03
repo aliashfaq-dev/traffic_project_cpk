@@ -19,28 +19,51 @@ same S3 settings in the environment where Pipeline 1 runs:
 
 Never commit real credentials. Use Vercel's encrypted environment-variable settings.
 
-## Frontend and Pipeline 1 service wiring
+## Frontend, API relay, and camera-host wiring
 
-The Next.js service is the public entrypoint. The root `vercel.json` routes all
-public paths to `nextjs` and gives it a private service binding named
-`PIPELINE_URL` for `pipeline-one`. Do not add a public rewrite for Pipeline 1.
+The Next.js service is the public entrypoint. The root `vercel.json` routes
+`/internal/ingest/*` to the FastAPI `pipeline-one` service and all other paths
+to `nextjs`. Next.js also has a private service binding named `PIPELINE_URL`
+for server-side API calls to `pipeline-one`.
 
-Configure these additional Production variables in the same Vercel project:
+The camera supervisor must run on a persistent machine that can reach the
+cameras (your PC or a VPS), not inside a request-driven Vercel Function. The
+repository's `pipeline_1/main.py` is the DB-driven supervisor. It launches one
+camera worker per enabled database camera and connects to the Vercel WebSocket
+relay. Its worker command now uploads snapshots to S3 instead of forcing local
+storage.
 
-- `PIPELINE_TOKEN` and `SERVICE_TOKEN`: use the same long random secret. The
-  Next.js server sends the former; FastAPI validates against the latter.
+Configure these variables in the Vercel project's **Production** environment:
+
+- `DATABASE_URL`: shared PostgreSQL connection string for Next.js, FastAPI,
+  and the Pipeline 2 daemon.
+- `SERVICE_TOKEN` and `PIPELINE_TOKEN`: use the same long random secret.
+  FastAPI validates `SERVICE_TOKEN`; Next.js sends `PIPELINE_TOKEN`.
 - `SESSION_SECRET`: at least 32 random characters.
 - `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD`: initial dashboard
   administrator credentials.
-- `DATABASE_URL_DIRECT`: direct Neon connection string if using Neon and the
-  dashboard needs PostgreSQL LISTEN/NOTIFY. Set it to the same direct DB as
-  `DATABASE_URL`'s database; otherwise leave it unset if not needed.
+- `SERVICE_AUTOSTART_STREAMS=false`: production cameras are started by the
+  external DB supervisor, not by subprocesses inside the API Function.
+- `DATABASE_URL_DIRECT`: direct Neon connection string if the dashboard
+  needs PostgreSQL LISTEN/NOTIFY; otherwise it may be omitted.
 - `GEMINI_API_KEY`: optional, only if the dashboard's AI assistant is enabled.
+- The shared `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, and `S3_BUCKET` values.
+
+On the persistent camera host, configure the same `DATABASE_URL`,
+`SERVICE_TOKEN`, and S3 variables, plus:
+
+- `SERVICE_WS_URL=wss://cpkk-ali-4be7.vercel.app`
+
+Then run `pipeline_1/run.sh` (Linux/macOS) or `pipeline_1/run.bat` (Windows).
+The supervisor reads enabled camera assignments from PostgreSQL and pushes
+frames/events through the Vercel WebSocket relay. Keep that host online and
+ensure it can reach the RTSP cameras. Do not expose camera credentials in
+frontend variables.
 
 The project-level `DATABASE_URL` and S3 variables are shared by the Next.js
-service, Pipeline 1 service, and Pipeline 2 daemon. The frontend reads event
-images from S3 using the same `AWS_*` and `S3_BUCKET` variables; its local
-snapshot directory is only a development fallback.
+service, Pipeline 1 API, and Pipeline 2 daemon. The frontend reads event images
+from S3; local snapshot directories are only a development fallback.
 
 ## Shared snapshot flow
 
