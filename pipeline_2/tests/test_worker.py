@@ -232,3 +232,40 @@ def test_worker_resumes_after_last_persisted_stage(tmp_path, monkeypatch):
     process_event(FakeConnection(), event)
 
     assert calls == ["make_model", "damage"]
+
+
+
+def test_s3_snapshot_downloads_to_temporary_cache(tmp_path, monkeypatch):
+    import types
+    import worker
+
+    monkeypatch.setattr(config, "OUTPUT_ROOT", str(tmp_path / "output"))
+    calls = {}
+
+    class FakeS3Client:
+        def download_file(self, bucket, key, destination):
+            calls["bucket"] = bucket
+            calls["key"] = key
+            with open(destination, "wb") as output:
+                output.write(b"image-bytes")
+
+    fake_boto3 = types.SimpleNamespace(
+        client=lambda service, **kwargs: (
+            calls.update({"service": service, **kwargs}) or FakeS3Client()
+        )
+    )
+    monkeypatch.setitem(sys.modules, "boto3", fake_boto3)
+
+    path = worker.download_snapshot_from_s3({
+        "event_id": "20261130_ABCDEFGH",
+        "snapshot_vehicle": "vehicle_20261130_ABCDEFGH.png",
+        "s3_bucket": "alpr-snapshots",
+        "vehicle_key": "CAM-00001/2026-11-30/20261130_ABCDEFGH/vehicle.png",
+    })
+
+    assert path.is_file()
+    assert path.read_bytes() == b"image-bytes"
+    assert calls["service"] == "s3"
+    assert calls["bucket"] == "alpr-snapshots"
+    assert calls["key"].endswith("/vehicle.png")
+    path.unlink()
