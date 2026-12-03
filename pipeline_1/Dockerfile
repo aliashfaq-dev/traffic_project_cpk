@@ -17,11 +17,12 @@ WORKDIR /app/pipeline_1
 RUN python -m venv /app/pipeline_1/.venv
 
 COPY requirements.txt /tmp/requirements.txt
+COPY requirements-worker.txt /tmp/requirements-worker.txt
 RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
     && python -m pip install --no-cache-dir \
        torch==2.15.0 torchvision==0.29.2 \
        --index-url https://download.pytorch.org/whl/cu128 \
-    && python -m pip install --no-cache-dir -r /tmp/requirements.txt \
+    && python -m pip install --no-cache-dir -r /tmp/requirements.txt -r /tmp/requirements-worker.txt \
     && (python -m pip uninstall -y onnxruntime onnxruntime-gpu || true) \
     && python -m pip install --no-cache-dir 'onnxruntime-gpu[cuda,cudnn]'
 
