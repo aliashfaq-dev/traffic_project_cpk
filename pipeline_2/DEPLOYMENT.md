@@ -73,9 +73,12 @@ python -m pip install torch==2.15.0+cpu torchvision==0.29.2+cpu --index-url http
 pytest -q tests/test_worker.py tests/test_event_results.py
 ```
 
-The Vercel daemon runs in production only. It is configured with one instance
-and a PostgreSQL advisory lock to prevent duplicate consumers. Its local cache
-is disposable; PostgreSQL and S3 remain the durable sources of truth.
+The Vercel daemon runs in production only. Its instance map is currently empty
+so it stays paused until the required production secrets are added and verified.
+After configuring the variables above, set `daemons.pipeline-two.instances` to
+`{ "iad1": 1 }` and deploy to production. The worker uses a PostgreSQL advisory
+lock to prevent duplicate consumers. Its local cache is disposable; PostgreSQL
+and S3 remain the durable sources of truth.
 
 ## Vercel usage note
 
