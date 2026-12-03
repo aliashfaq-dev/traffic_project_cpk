@@ -19,6 +19,29 @@ same S3 settings in the environment where Pipeline 1 runs:
 
 Never commit real credentials. Use Vercel's encrypted environment-variable settings.
 
+## Frontend and Pipeline 1 service wiring
+
+The Next.js service is the public entrypoint. The root `vercel.json` routes all
+public paths to `nextjs` and gives it a private service binding named
+`PIPELINE_URL` for `pipeline-one`. Do not add a public rewrite for Pipeline 1.
+
+Configure these additional Production variables in the same Vercel project:
+
+- `PIPELINE_TOKEN` and `SERVICE_TOKEN`: use the same long random secret. The
+  Next.js server sends the former; FastAPI validates against the latter.
+- `SESSION_SECRET`: at least 32 random characters.
+- `ADMIN_BOOTSTRAP_EMAIL` and `ADMIN_BOOTSTRAP_PASSWORD`: initial dashboard
+  administrator credentials.
+- `DATABASE_URL_DIRECT`: direct Neon connection string if using Neon and the
+  dashboard needs PostgreSQL LISTEN/NOTIFY. Set it to the same direct DB as
+  `DATABASE_URL`'s database; otherwise leave it unset if not needed.
+- `GEMINI_API_KEY`: optional, only if the dashboard's AI assistant is enabled.
+
+The project-level `DATABASE_URL` and S3 variables are shared by the Next.js
+service, Pipeline 1 service, and Pipeline 2 daemon. The frontend reads event
+images from S3 using the same `AWS_*` and `S3_BUCKET` variables; its local
+snapshot directory is only a development fallback.
+
 ## Shared snapshot flow
 
 Pipeline 1 uploads each vehicle image to S3 before inserting its event into
