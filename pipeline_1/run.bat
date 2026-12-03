@@ -41,7 +41,7 @@ if not exist ".venv\Scripts\python.exe" (
 
 set "PYTHON=%CD%\.venv\Scripts\python.exe"
 if not "%CPK_SKIP_SETUP%"=="1" (
-    "%PYTHON%" -m pip install --disable-pip-version-check -r requirements.txt
+    "%PYTHON%" -m pip install --disable-pip-version-check -r requirements.txt -r requirements-worker.txt
     if errorlevel 1 exit /b 1
 )
 
