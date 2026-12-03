@@ -44,4 +44,23 @@ def test_duplicate_event_is_treated_as_already_saved(monkeypatch):
     assert "snapshot_context" in cursor.query
     assert cursor.params[6] == event["snapshot_context"]
     assert cursor.params[15] == "not_assessable"
-    assert cursor.params[-1] == event["context_key"]
+    assert cursor.params[-2] == event["context_key"]
+    assert cursor.params[-1] == "local"
+
+
+def test_s3_event_is_persisted_with_remote_storage_metadata():
+    event = {
+        "event_id": "20261130_ABCDEFGH",
+        "camera_id": "CAM-00001",
+        "date": "2026-11-30",
+        "time": "02:00:00",
+        "snapshot_vehicle": "vehicle.png",
+        "s3_bucket": "alpr-snapshots",
+        "vehicle_key": "CAM-00001/2026-11-30/20261130_ABCDEFGH/vehicle.png",
+    }
+
+    params = PostgresSink._build_insert_params(event)
+
+    assert params[-1] == "s3"
+    assert params[12] == event["s3_bucket"]
+    assert params[13] == event["vehicle_key"]
