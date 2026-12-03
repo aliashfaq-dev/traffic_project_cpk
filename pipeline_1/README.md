@@ -14,7 +14,7 @@ run.bat
 ./run.sh
 ```
 
-The launchers create a Python 3.14 (preferred) or 3.12 virtual environment when needed, install missing project dependencies, detect NVIDIA CUDA, and prepare CUDA-enabled PyTorch/ONNX Runtime packages when an NVIDIA device is present. Without a usable NVIDIA device, they select CPU-only PyTorch and the pipeline's CPU profile. They verify the GPU runtime before starting; if NVIDIA hardware is detected but CUDA verification fails, launch stops with an error instead of silently falling back to CPU. The launchers do not overwrite `.env`.
+The launchers create a Python 3.14 (preferred) or 3.12 virtual environment when needed, install missing project dependencies, detect NVIDIA CUDA, and prepare CUDA-enabled PyTorch/ONNX Runtime packages when an NVIDIA device is present. The Vercel API service installs only the small `requirements.txt`; camera hosts install both `requirements.txt` and `requirements-worker.txt`. Without a usable NVIDIA device, they select CPU-only PyTorch and the pipeline's CPU profile. They verify the GPU runtime before starting; if NVIDIA hardware is detected but CUDA verification fails, launch stops with an error instead of silently falling back to CPU. The launchers do not overwrite `.env`.
 
 On Windows, `run.bat` also checks the local API/WebSocket health endpoint and starts `service.app` in a separate minimized console if it is not already healthy. It waits for the service before starting camera workers and avoids starting a second supervisor when one is already running. Keep the service console open while using the pipeline.
 
