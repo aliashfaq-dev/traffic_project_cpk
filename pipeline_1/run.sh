@@ -31,7 +31,7 @@ fi
 
 PYTHON=.venv/bin/python
 if [ "${CPK_SKIP_SETUP:-0}" != "1" ]; then
-  "$PYTHON" -m pip install --disable-pip-version-check -r requirements.txt
+  "$PYTHON" -m pip install --disable-pip-version-check -r requirements.txt -r requirements-worker.txt
 fi
 
 HAS_NVIDIA=0
