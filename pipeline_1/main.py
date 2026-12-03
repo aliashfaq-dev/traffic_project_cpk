@@ -218,8 +218,8 @@ def supervise(
             cmd += [
                 "--no-preview",
                 "--no-ws",
-                "--no-s3",
                 "--require-database",
+                "--no-local-snapshots",
                 "--keep-output",
                 "--output-dir",
                 str(output_dir),
