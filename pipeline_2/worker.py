@@ -229,11 +229,13 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
     downloaded_snapshot = False
     try:
         storage = event.get("storage") or "local"
-        if storage == "local":
-            snapshot_path = snapshot_path_for_event(camera_id, event["snapshot_vehicle"])
-        elif storage == "s3":
+        if storage == "s3" or (event.get("s3_bucket") and event.get("vehicle_key")):
+            # Prefer the durable S3 object when metadata exists, including older rows
+            # inserted before the storage column was explicitly set to "s3".
             snapshot_path = download_snapshot_from_s3(event)
             downloaded_snapshot = True
+        elif storage == "local":
+            snapshot_path = snapshot_path_for_event(camera_id, event["snapshot_vehicle"])
         else:
             raise ValueError(f"Pipeline 2 worker cannot read storage mode {storage!r}")
 
