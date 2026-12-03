@@ -1,0 +1,20 @@
+# Dependencies for the persistent Pipeline 1 camera supervisor and inference workers.
+# Install alongside requirements.txt on the camera host.
+fast-plate-ocr>=1.1.0
+open-image-models>=0.5.1
+opencv-python-headless>=4.9.0.80
+
+# Vehicle detector and tracker (Ultralytics is licensed under GNU AGPL-3.0).
+ultralytics>=8.3.0
+lap>=0.5.12
+
+# Numerical, image, and configuration utilities.
+numpy>=1.24.0
+PyYAML>=6.0.1
+Pillow>=10.0.0
+
+# Database, object storage, and streaming relay.
+psycopg[binary]>=3.1
+websockets>=12
+python-dotenv
+boto3>=1.34.0
