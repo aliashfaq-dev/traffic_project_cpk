@@ -53,8 +53,9 @@ INSERT INTO events (
     vehicle_key,
     plate_key,
     plate_status,
-    context_key
-) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    context_key,
+    storage
+) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT DO NOTHING;
 """
 
@@ -373,6 +374,9 @@ class PostgresSink:
             event.get("plate_key"),
             event.get("plate_status", "not_assessable"),
             event.get("context_key"),
+            event.get("storage") or (
+                "s3" if event.get("s3_bucket") and event.get("vehicle_key") else "local"
+            ),
         )
 
     def _execute_insert(self, event: Dict[str, Any]) -> bool:
