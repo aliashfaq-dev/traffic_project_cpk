@@ -33,12 +33,15 @@ const ssl = mode === "require" || mode === "verify-full" || mode === "verify-ca"
 url.searchParams.delete("sslmode");
 url.searchParams.delete("channel_binding");
 
-const sql = readFileSync(join(root, "sql", "frontend.sql"), "utf8");
+const pipelineSql = readFileSync(join(root, "sql", "pipeline-schema.sql"), "utf8");
+const frontendSql = readFileSync(join(root, "sql", "frontend.sql"), "utf8");
 const client = new pg.Client({ connectionString: url.toString(), ssl });
 
 try {
   await client.connect();
-  await client.query(sql);
+  await client.query(pipelineSql);
+  console.log("sql/pipeline-schema.sql applied.");
+  await client.query(frontendSql);
   console.log("sql/frontend.sql applied.");
 } catch (error) {
   console.error(`Migration failed: ${error instanceof Error ? error.message : "unknown error"}`);
