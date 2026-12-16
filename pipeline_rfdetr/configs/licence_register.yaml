@@ -1,0 +1,21 @@
+# Licence register — keep updated for every component/dataset/checkpoint.
+# Production path must stay Apache/MIT/CC-BY(audited)/own-data only.
+components:
+  - {name: rfdetr (Nano/Small/Medium/Large), licence: Apache-2.0, use: vehicle+plate detector}
+  - {name: supervision, licence: MIT, use: detections format}
+  - {name: trackers (ByteTrack), licence: Apache-2.0, use: tracking}
+  - {name: fast-plate-ocr CCT-S v2, licence: MIT, use: plate OCR}
+  - {name: timm, licence: Apache-2.0 code, use: classifier backbone, note: verify per-checkpoint weight licence; ConvNeXt-V2 weights CC BY-NC - do not use}
+  - {name: MediaMTX, licence: MIT, use: RTSP relay}
+  - {name: ultralytics/YOLO, licence: AGPL-3.0, use: NOT USED in this pipeline}
+datasets_production:
+  - {name: Wikimedia Commons images, licence: per-image CC0/CC BY/CC BY-SA, note: licence+attribution recorded per image by build_public_dataset.py; NC/ND skipped}
+  - {name: Roboflow Universe plate sets, licence: CC BY 4.0 claimed, note: audit required before production}
+  - {name: synthetic Sindh plates, licence: own generated, use: OCR supplement <=50%}
+  - {name: own camera footage (e.g. Shahrah-e-Faisal video), licence: own, use: fine-tune + held-out test}
+datasets_research_only:
+  - {name: Pakistani Cars/VMMR, licence: CC BY-NC 4.0, use: benchmark only}
+  - {name: BDD100K, licence: non-commercial/research, use: benchmark only}
+  - {name: CompCars, licence: non-commercial research, use: benchmark only}
+  - {name: VeRi-776, licence: non-commercial, use: benchmark only}
+  - {name: VehicleID, licence: academic only, use: benchmark only}

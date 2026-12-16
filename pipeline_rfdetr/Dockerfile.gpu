@@ -1,0 +1,18 @@
+# GPU worker (T4/L4/RTX-class, 4-8 cameras @5fps sampled estimate)
+FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/app/src HOME=/opt/model-home DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      python3.12 python3-pip ffmpeg libgl1 libglib2.0-0 libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -sf /usr/bin/python3.12 /usr/local/bin/python
+WORKDIR /app
+COPY requirements.txt /tmp/requirements.txt
+RUN python -m pip install --no-cache-dir --upgrade pip \
+    && python -m pip install --no-cache-dir torch torchvision \
+       --index-url https://download.pytorch.org/whl/cu124 \
+    && python -m pip install --no-cache-dir -r /tmp/requirements.txt \
+    && python -m pip install --no-cache-dir "fast-plate-ocr[onnx-gpu]>=1.1,<2"
+COPY . .
+RUN mkdir -p "$HOME" /app/output/snapshots && chmod 1777 "$HOME"
+CMD ["python", "-m", "cpk_rfdetr.worker"]

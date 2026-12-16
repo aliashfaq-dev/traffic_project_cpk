@@ -1,0 +1,18 @@
+# fast-plate-ocr plate config for Pakistani (Sindh-first) plates.
+# Latin serials, max 9 slots covers 2-4 letters + 2-4 digits and two-line
+# motorcycle plates flattened by the detector crop.
+max_plate_slots: 9
+alphabet: '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_'
+pad_char: '_'
+img_height: 64
+img_width: 128
+keep_aspect_ratio: false
+interpolation: linear
+image_color_mode: rgb
+plate_regions:
+  - PK-SD
+  - PK-PB
+  - PK-KP
+  - PK-BA
+  - PK-ICT
+  - other

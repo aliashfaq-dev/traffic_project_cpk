@@ -1,0 +1,29 @@
+# RF-DETR Medium worker alongside the existing stack (opt-in profile).
+# Usage: docker compose -f docker-compose.yml -f docker-compose.rfdetr.yml \
+#          --profile rfdetr up -d rfdetr-worker
+# Env (DATABASE_URL etc.) comes from the same private .env.docker; model
+# checkpoints are mounted read-only from ./models-rfdetr (never committed).
+services:
+  rfdetr-worker:
+    profiles: ["rfdetr"]
+    build:
+      context: ./pipeline_rfdetr
+      dockerfile: Dockerfile.gpu
+    image: cpk-rfdetr-worker:local
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    environment:
+      CPK_SNAPSHOT_DIR: /app/output/snapshots
+      CPK_VEHICLE_CHECKPOINT: /models/vehicle_medium.pth
+      CPK_PLATE_CHECKPOINT: /models/plate_nano.pth
+      CPK_CLASSIFIER_CHECKPOINT: /models/classifier.pth
+    gpus: all
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./docker-output:/app/output
+      - ./models-rfdetr:/models:ro
+    depends_on:
+      db:
+        condition: service_healthy

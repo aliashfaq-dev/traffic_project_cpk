@@ -1,0 +1,11 @@
+.env
+data/
+runs/
+output/
+models/
+*.pth
+*.pt
+*.onnx
+*.keras
+__pycache__/
+.pytest_cache/

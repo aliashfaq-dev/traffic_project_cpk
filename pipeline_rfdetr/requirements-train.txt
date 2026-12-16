@@ -1,0 +1,6 @@
+# Training extras (Kaggle/Colab/workstation). Runtime: requirements.txt
+-r requirements.txt
+rfdetr[train,onnxexport]==1.13.0
+fast-plate-ocr[train]>=1.1,<2
+onnx>=1.16
+onnxruntime>=1.19
