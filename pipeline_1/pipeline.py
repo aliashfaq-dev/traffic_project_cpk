@@ -392,9 +392,13 @@ class VehicleALPRPipeline:
         if self.vehicle_model is None:
             from ultralytics import YOLO
 
-            model_path = getattr(self.config, "vehicle_weights", self.config.vehicle_model_name)
+            model_path = Path(getattr(self.config, "vehicle_weights", self.config.vehicle_model_name))
+            if not model_path.is_absolute() and not model_path.is_file():
+                repo_relative_path = REPO_ROOT.parent / model_path
+                if repo_relative_path.is_file():
+                    model_path = repo_relative_path
             print(f"[LOAD] Vehicle YOLO: {model_path}")
-            self.vehicle_model = YOLO(model_path)
+            self.vehicle_model = YOLO(str(model_path))
             # Build class name mapping
             self.vehicle_class_names = self.vehicle_model.names if hasattr(self.vehicle_model, "names") else {}
             self._build_vehicle_type_map()
