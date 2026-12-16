@@ -87,8 +87,8 @@ class PipelineConfig:
     min_confident_plate_conf: float = 0.70
     duplicate_plate_window_sec: float = 60.0
     fuzzy_plate_max_distance: int = 2
-    stitch_max_gap_frames: int = 45
-    event_finalize_delay_frames: int = 30
+    stitch_max_gap_frames: int = field(default_factory=lambda: max(1, int(os.getenv("STITCH_MAX_GAP_FRAMES", "45"))))
+    event_finalize_delay_frames: int = field(default_factory=lambda: max(0, int(os.getenv("EVENT_FINALIZE_DELAY_FRAMES", "30")))
     box_smoothing_factor: float = 0.0
     hud_box_smoothing_factor: float = 0.65
     include_remarks: bool = False

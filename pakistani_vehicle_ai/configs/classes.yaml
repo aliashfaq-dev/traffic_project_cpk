@@ -1,15 +1,15 @@
 taxonomy_version: "1.0.0"
 
 vehicle_types:
+  # Keep these aligned with public.events.vehicle_type allowed values.
   - car
   - rickshaw
   - motorcycle
+  - htv
   - bus
   - truck
   - pickup
   - van
-  - tractor
-  - other_vehicle
 
 colors:
   - white

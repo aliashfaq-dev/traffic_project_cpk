@@ -79,3 +79,15 @@ On Windows:
 ```
 
 `tools/check_gpu.py` verifies that both PyTorch CUDA and ONNX Runtime's CUDA provider are available. `main.py --check` checks the database, service settings, model download status, OpenCV, and disk space.
+
+
+### Fragmented vehicle-track stitching
+
+Pipeline 1 keeps an ended track provisional for a short grace period so a
+fragmented ByteTrack ID can be matched before an event is emitted. Defaults are
+`STITCH_MAX_GAP_FRAMES=45` and `EVENT_FINALIZE_DELAY_FRAMES=30`; tune them for
+camera FPS and traffic flow. Overlapping track IDs are merged only when their
+boxes repeatedly overlap strongly on shared frames. Conflicting readable plates
+remain a hard rejection. These heuristics reduce duplicate events but must still
+be checked against representative footage to ensure separate vehicles are not
+merged.
