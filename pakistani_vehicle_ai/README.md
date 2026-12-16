@@ -53,6 +53,31 @@ Read [DATA_COLLECTION_AND_LABELING.md](docs/DATA_COLLECTION_AND_LABELING.md) bef
 
 Start with representative samples from Karachi and other Pakistani cities only where you have permission. Include different provinces/regions, urban and highway environments, day/night, rain/dust, camera angles, vehicle distances, occlusion and motion blur. Do not let one popular model dominate the dataset.
 
+
+## 2A. Automatically collect candidate vehicle photos (Wikimedia Commons)
+
+This helper downloads candidate photos from the public Wikimedia Commons API into a local review inbox. It does **not** bypass logins, scrape private CCTV, or label images automatically. Search terms are retrieval hints only; a result for "Toyota Corolla" is not proof that the pictured vehicle is a Corolla.
+
+Install the updated requirements, then run from the repository root:
+
+```bat
+pip install -r pakistani_vehicle_ai\\requirements.txt
+python pakistani_vehicle_ai\\scripts\\collect_images.py --queries-file pakistani_vehicle_ai\\configs\\collection_queries.txt --limit-per-query 30 --max-total 300
+```
+
+The script:
+- searches Commons for each line in the query file;
+- downloads supported image files above the minimum resolution;
+- verifies that files open, removes exact SHA-256 duplicates, and saves a JSONL metadata record;
+- records the Commons file page, source URL, author/credit and licence fields where Commons provides them;
+- stores files under `pakistani_vehicle_ai/datasets/collection_inbox/<search_query>/`.
+
+Useful options: `--output`, `--limit-per-query`, `--min-width`, `--min-height`, `--delay` and `--max-total`. The default one-second delay is intentional; do not hammer the public service.
+
+**Before training:** manually inspect every candidate, reject irrelevant images, confirm make/model/generation and visible colour/type, and verify the individual file's licence and attribution requirements. Keep an audit trail. Do not assume every Commons file is reusable for every purpose. This inbox is not an ImageFolder training dataset and must not be passed directly to `train_classifier.py`.
+
+After review, copy each accepted image into the correct `classification/<task>/train/<class>/` or `val/<class>/` folder. Split by vehicle/source video before copying so near-identical images cannot leak across splits. Keep the test set separate and locked.
+
 ## 3. Annotation format
 
 The canonical human-reviewed format is one JSON object per image in JSONL. See [annotation.schema.json](configs/annotation.schema.json) and [DATA_COLLECTION_AND_LABELING.md](docs/DATA_COLLECTION_AND_LABELING.md).
