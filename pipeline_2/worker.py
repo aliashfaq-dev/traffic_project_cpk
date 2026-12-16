@@ -202,7 +202,7 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
         if not isinstance(prior_analysis, dict):
             raise TypeError(f"Event {event_id} has a non-object analysis value")
         result = {
-            "vehicle_type": None,
+            "vehicle_type": vehicle_type,
             "vehicle_type_confidence": None,
             "color": None,
             "color_confidence": None,
@@ -217,6 +217,8 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
             "camera_id": camera_id,
             "image": Path(event["snapshot_vehicle"]).name,
         }
+        if not result.get("vehicle_type"):
+            result["vehicle_type"] = vehicle_type
         completed_stage = event.get("analysis_stage") or "pending"
         if completed_stage not in {"pending", *ANALYSIS_STAGES}:
             raise ValueError(f"Event {event_id} has unknown analysis stage {completed_stage!r}")
