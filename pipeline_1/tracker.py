@@ -758,14 +758,30 @@ class VehicleTrackerManager:
             t1_first, t2_first = t2_first, t1_first
             t1_last, t2_last = t2_last, t1_last
 
+        shared_frames = sorted(set(t1.frame_boxes).intersection(t2.frame_boxes))
         if max(t1_first, t2_first) <= min(t1_last, t2_last):
-            return False, 0.0, 0
+            if len(shared_frames) < 2:
+                return False, 0.0, 0
+            shared_ious = []
+            for frame_idx in shared_frames:
+                a, b = t1.frame_boxes[frame_idx], t2.frame_boxes[frame_idx]
+                iw = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+                ih = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+                inter = iw * ih
+                area_a = max(0.0, (a[2] - a[0]) * (a[3] - a[1]))
+                area_b = max(0.0, (b[2] - b[0]) * (b[3] - b[1]))
+                union = area_a + area_b - inter
+                shared_ious.append(inter / union if union > 0.0 else 0.0)
+            mean_iou = float(np.mean(shared_ious))
+            if len(shared_ious) >= 2 and mean_iou >= 0.72 and min(shared_ious) >= 0.55:
+                return True, mean_iou, 0
+            return False, mean_iou, 0
 
         if t1.best_plate_text and t2.best_plate_text:
             if levenshtein_distance(t1.best_plate_text, t2.best_plate_text) >= 2:
                 return False, 0.0, 0
 
-        max_gap = getattr(self.config, "stitch_max_gap_frames", 15)
+        max_gap = getattr(self.config, "stitch_max_gap_frames", 45)
         gap = t2_first - t1_last
         if gap < 0 or gap > max_gap:
             return False, 0.0, gap
@@ -782,7 +798,7 @@ class VehicleTrackerManager:
         union = area1 + area2 - inter
         iou = (inter / union) if union > 0.0 else 0.0
 
-        if iou >= 0.30:
+        if iou >= 0.25:
             return True, iou, gap
 
         c1_x, c1_y = (b1[0] + b1[2]) / 2.0, (b1[1] + b1[3]) / 2.0
@@ -790,14 +806,14 @@ class VehicleTrackerManager:
 
         if b1[1] <= 40.0 and (c2_y - c1_y) > 80.0:
             return False, iou, gap
-        if area1 <= 0.0 or area2 <= 0.0 or (max(area1, area2) / min(area1, area2)) > 2.2:
+        if area1 <= 0.0 or area2 <= 0.0 or (max(area1, area2) / min(area1, area2)) > 3.5:
             return False, iou, gap
         if bool(t1.best_plate_text) != bool(t2.best_plate_text) and iou < 0.10:
             return False, iou, gap
 
         box_diag = min(math.hypot(max(0.0, b1[2] - b1[0]), max(0.0, b1[3] - b1[1])),
                        math.hypot(max(0.0, b2[2] - b2[0]), max(0.0, b2[3] - b2[1])))
-        if box_diag > 0 and math.hypot(c1_x - c2_x, c1_y - c2_y) <= 0.75 * box_diag:
+        if box_diag > 0 and math.hypot(c1_x - c2_x, c1_y - c2_y) <= 1.0 * box_diag:
             return True, iou, gap
 
         return False, iou, gap
@@ -955,7 +971,11 @@ class VehicleTrackerManager:
             if track is None or track.has_event_emitted or (t_id in self.emitted_track_ids) or track.stitched_into is not None:
                 continue
 
-            if not ((track.disappeared_count >= self.config.max_disappeared_frames) or force_all):
+            finalize_after = (
+                self.config.max_disappeared_frames
+                + max(0, int(getattr(self.config, "event_finalize_delay_frames", 30)))
+            )
+            if not ((track.disappeared_count >= finalize_after) or force_all):
                 continue
 
             plate_str = track.best_plate_text or "NO_PLATE"
