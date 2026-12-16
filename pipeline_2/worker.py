@@ -233,7 +233,7 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
         stages_to_run = list(ANALYSIS_STAGES[next_stage_index:])
         # Backfill the new type classifier for records left midway through the
         # older three-stage pipeline.
-        if "vehicle_type" not in prior_analysis:
+        if completed_stage != "pending" and "vehicle_type" not in prior_analysis:
             stages_to_run.insert(0, "vehicle_type")
         for stage in stages_to_run:
             if stage == "make_model" and vehicle_type not in P2_MAKE_MODEL_TYPES:
@@ -259,8 +259,11 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
                 stage_result,
             )
 
-        if not stages_to_run:
-            result["analysis_stage"] = completed_stage
+        if not stages_to_run or stages_to_run[-1] != ANALYSIS_STAGES[-1]:
+            if stages_to_run:
+                result["analysis_stage"] = stages_to_run[-1]
+            else:
+                result["analysis_stage"] = completed_stage
             save_event(result, config.results_file_for_event(event_id))
             _mark_already_analyzed(connection, event)
         log.info("Analysis saved for event=%s camera=%s", event_id, camera_id)

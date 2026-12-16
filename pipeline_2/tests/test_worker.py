@@ -117,9 +117,9 @@ def test_worker_claims_only_configured_pipeline_two_vehicle_types():
 @pytest.mark.parametrize(
     ("vehicle_type", "expected_calls", "expected_make"),
     [
-        ("car", ["color", "make_model", "damage"], "Toyota"),
-        ("rickshaw", ["color"], None),
-        ("bus", ["color"], None),
+        ("car", ["vehicle_type", "color", "make_model", "damage"], "Toyota"),
+        ("rickshaw", ["vehicle_type", "color"], None),
+        ("bus", ["vehicle_type", "color"], None),
     ],
 )
 def test_worker_persists_each_model_stage_in_order(
@@ -133,6 +133,10 @@ def test_worker_persists_each_model_stage_in_order(
     snapshot.write_bytes(b"snapshot")
 
     calls = []
+
+    def vehicle_type(_path, strict=False):
+        calls.append("vehicle_type")
+        return {"vehicle_type": None, "vehicle_type_confidence": None}
 
     def color(_path, strict=False):
         calls.append("color")
@@ -151,6 +155,7 @@ def test_worker_persists_each_model_stage_in_order(
         calls.append("damage")
         return {"damage": None, "damage_confidence": None}
 
+    monkeypatch.setattr(main, "analyze_vehicle_type", vehicle_type)
     monkeypatch.setattr(main, "analyze_color", color)
     monkeypatch.setattr(main, "analyze_make_model", make_model)
     monkeypatch.setattr(main, "analyze_damage", damage)
@@ -171,17 +176,17 @@ def test_worker_persists_each_model_stage_in_order(
     process_event(connection, event)
 
     assert calls == expected_calls
-    assert len(connection.updates) == 3
-    assert [params[1] for _, params in connection.updates] == [
-        "color",
-        "make_model",
-        "damage",
-    ]
-    assert [params[2] for _, params in connection.updates] == [
-        "processing",
-        "processing",
-        "done",
-    ]
+    assert len(connection.updates) == len(expected_calls)
+    assert [params[2] for _, params in connection.updates] == (
+        ["vehicle_type", "color", "make_model", "damage"]
+        if vehicle_type == "car"
+        else ["vehicle_type", "color"]
+    )
+    assert [params[3] for _, params in connection.updates] == (
+        ["processing", "processing", "processing", "done"]
+        if vehicle_type == "car"
+        else ["processing", "done"]
+    )
     result_path = tmp_path / "output" / "events" / "20261130_ABCDEFGH.json"
     result = json.loads(result_path.read_text(encoding="utf-8"))
     assert result["analysis_stage"] == "damage"
@@ -198,6 +203,7 @@ def test_worker_resumes_after_last_persisted_stage(tmp_path, monkeypatch):
     snapshot.write_bytes(b"snapshot")
 
     calls = []
+    monkeypatch.setattr(main, "analyze_vehicle_type", lambda *_args, **_kwargs: {"vehicle_type": None, "vehicle_type_confidence": None})
     monkeypatch.setattr(main, "analyze_color", lambda *_args, **_kwargs: calls.append("color"))
     monkeypatch.setattr(
         main,

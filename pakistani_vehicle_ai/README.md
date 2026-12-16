@@ -1,6 +1,6 @@
 # Pakistani Vehicle AI — dataset and fine-tuning workspace
 
-This workspace extends the existing CPK traffic project without changing Pipeline 1 or the production Pipeline 2 inference path. It prepares a reproducible, Pakistan-focused dataset and CPU-compatible fine-tuning tools for:
+This workspace prepares a reproducible, Pakistan-focused dataset and CPU-compatible fine-tuning tools, with optional Pipeline 2 integration for make/model, colour and vehicle type. Training assets remain separate from production checkpoints until independently evaluated.
 
 1. Vehicle make/model/generation
 2. Vehicle exterior colour
