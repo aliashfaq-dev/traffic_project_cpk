@@ -1,5 +1,5 @@
 """
-main.py — CLI entry point for the color + make/model + damage pipeline.
+main.py — CLI entry point for the vehicle type, colour, make/model and damage pipeline.
 
 Usage:
     python main.py --camera-id CAM-00001 --image test_images/car1.jpg

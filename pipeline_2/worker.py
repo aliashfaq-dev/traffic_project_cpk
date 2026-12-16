@@ -236,7 +236,9 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
         if completed_stage != "pending" and not prior_analysis.get("vehicle_type"):
             stages_to_run.insert(0, "vehicle_type")
         for stage in stages_to_run:
-            if stage == "make_model" and vehicle_type not in P2_MAKE_MODEL_TYPES:
+            if stage == "make_model" and vehicle_type not in P2_MAKE_MODEL_TYPES and not (
+                os.path.isfile(config.PAKISTANI_MAKE_MODEL_PATH) and vehicle_type in {"van", "pickup"}
+            ):
                 stage_result = {
                     "make": None,
                     "make_confidence": None,

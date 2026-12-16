@@ -744,9 +744,10 @@ class VehicleTrackerManager:
 
     def evaluate_stitching(self, t1: TrackState, t2: TrackState) -> Tuple[bool, float, int]:
         """
-        Strict non-chimeric track stitching rules:
-        Hard vetoes: overlapping frames, different plate texts (Levenshtein >= 2), gap < 0 or > max_gap.
-        Spatial match uses t1.last_raw_box vs t2.first_raw_box ONLY (never best_raw_box).
+        Conservative track-fragment matching:
+        - overlapping IDs need repeated, high-IoU agreement on shared frames;
+        - non-overlapping IDs need a short temporal gap and spatial continuity;
+        - conflicting readable plate strings are never merged.
         """
         t1_first = t1.first_frame if t1.first_frame is not None else t1.first_frame_idx
         t1_last = t1.last_frame if t1.last_frame is not None else t1.last_frame_idx
