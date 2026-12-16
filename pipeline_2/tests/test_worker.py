@@ -176,17 +176,13 @@ def test_worker_persists_each_model_stage_in_order(
     process_event(connection, event)
 
     assert calls == expected_calls
-    assert len(connection.updates) == len(expected_calls)
-    assert [params[2] for _, params in connection.updates] == (
-        ["vehicle_type", "color", "make_model", "damage"]
-        if vehicle_type == "car"
-        else ["vehicle_type", "color"]
-    )
-    assert [params[3] for _, params in connection.updates] == (
-        ["processing", "processing", "processing", "done"]
-        if vehicle_type == "car"
-        else ["processing", "done"]
-    )
+    assert len(connection.updates) == 4
+    assert [params[2] for _, params in connection.updates] == [
+        "vehicle_type", "color", "make_model", "damage"
+    ]
+    assert [params[3] for _, params in connection.updates] == [
+        "processing", "processing", "processing", "done"
+    ]
     result_path = tmp_path / "output" / "events" / "20261130_ABCDEFGH.json"
     result = json.loads(result_path.read_text(encoding="utf-8"))
     assert result["analysis_stage"] == "damage"

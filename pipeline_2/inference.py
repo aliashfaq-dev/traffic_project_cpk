@@ -67,8 +67,14 @@ def _split_make_model_label(label):
     if len(parts) < 2:
         return None, None, None
     make = parts[0].replace("-", " ").strip().title()
-    model = " ".join(parts[1:-1] if len(parts) > 2 else parts[1:]).replace("-", " ").strip()
-    generation = parts[-1] if len(parts) > 2 else None
+    if "Pakistan" in parts[1:]:
+        generation_start = parts.index("Pakistan", 1)
+        model_parts = parts[1:generation_start]
+        generation = "_".join(parts[generation_start:])
+    else:
+        model_parts = parts[1:-1] if len(parts) > 2 else parts[1:]
+        generation = parts[-1] if len(parts) > 2 else None
+    model = " ".join(model_parts).replace("-", " ").strip()
     if make.lower() == "unknown" or model.lower() in {"unknown", "or unverified"}:
         return None, None, None
     return make, model, generation
@@ -88,7 +94,11 @@ def predict_color(image_path: str) -> dict:
     net, device = M.get_color_model()
     probs = _softmax_probs(net, device, _color_transform(img))
     idx = int(torch.argmax(probs).item())
-    return {"color": M.COLOR_CLASSES[idx], "color_confidence": round(float(probs[idx]), 4)}
+    confidence = float(probs[idx])
+    return {
+        "color": M.COLOR_CLASSES[idx] if confidence >= config.PAKISTANI_COLOR_MIN_CONF else None,
+        "color_confidence": round(confidence, 4),
+    }
 
 
 def predict_vehicle_type(image_path: str) -> dict:

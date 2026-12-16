@@ -233,7 +233,7 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
         stages_to_run = list(ANALYSIS_STAGES[next_stage_index:])
         # Backfill the new type classifier for records left midway through the
         # older three-stage pipeline.
-        if completed_stage != "pending" and "vehicle_type" not in prior_analysis:
+        if completed_stage != "pending" and not prior_analysis.get("vehicle_type"):
             stages_to_run.insert(0, "vehicle_type")
         for stage in stages_to_run:
             if stage == "make_model" and vehicle_type not in P2_MAKE_MODEL_TYPES:

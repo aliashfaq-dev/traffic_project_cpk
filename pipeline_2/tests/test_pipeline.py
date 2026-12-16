@@ -55,6 +55,14 @@ def test_invalid_path_returns_nulls():
         "damage": None, "damage_confidence": None}
 
 
+def test_pakistani_make_model_class_names_decode_generation_suffixes():
+    assert inference._split_make_model_label("Toyota_Corolla_E140") == ("Toyota", "Corolla", "E140")
+    assert inference._split_make_model_label("Suzuki_Alto_Pakistan_2019_plus") == (
+        "Suzuki", "Alto", "Pakistan_2019_plus"
+    )
+    assert inference._split_make_model_label("Unknown_or_unverified") == (None, None, None)
+
+
 def test_save_atomic_replaces_and_orders_fields(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "RESULTS_FILE", str(tmp_path / "results.json"))
     entry = {"event_id": "20261130_ABCDEFGH", "camera_id": "CAM-00001",
