@@ -124,6 +124,25 @@ Repeat for `color` and `vehicle_type`, changing `--data` and `--task`. The scrip
 
 ## 6. Fine-tune detectors
 
+### Pakistani vehicle detection (type coverage)
+
+Create a human-reviewed YOLO dataset using the class IDs in
+[vehicle_detection.yaml](configs/vehicle_detection.yaml). Use the same allowed
+vehicle-type labels as the CPK database: car, rickshaw, motorcycle, htv, bus,
+truck, pickup and van. The model is used by Pipeline 1 before event creation, so
+it can detect vehicle categories that the stock COCO detector does not cover.
+
+```bat
+python pakistani_vehicle_ai\scripts\train_detector.py --data pakistani_vehicle_ai\configs\vehicle_detection.yaml --task vehicle --model yolo11n.pt --epochs 50 --imgsz 960 --batch-size 2 --name pk_vehicle
+```
+
+After evaluating on a held-out Pakistani CCTV test set, set
+`VEHICLE_MODEL_PATH` in Pipeline 1 to the resulting
+`pakistani_vehicle_ai/runs/pk_vehicle/weights/best.pt`. A custom detector uses
+its own class names; Pipeline 1 does not apply the stock COCO class-ID filter.
+
+### Damage and decoration detection
+
 Export human-reviewed damage and decoration boxes from CVAT/Roboflow to YOLO format. Create a dataset YAML with train/val paths and exact class names. Example:
 
 ```yaml

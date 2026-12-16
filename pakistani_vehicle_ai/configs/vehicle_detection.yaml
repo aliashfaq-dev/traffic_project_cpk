@@ -1,0 +1,13 @@
+# Dataset layout: datasets/pk_cars/detection/vehicle/{images,labels}/{train,val}
+path: ../datasets/pk_cars/detection/vehicle
+train: images/train
+val: images/val
+names:
+  0: car
+  1: rickshaw
+  2: motorcycle
+  3: htv
+  4: bus
+  5: truck
+  6: pickup
+  7: van

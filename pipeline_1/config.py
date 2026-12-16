@@ -39,7 +39,7 @@ class PipelineConfig:
     vehicle_classes: List[int] = field(default_factory=lambda: [2, 3, 5, 7])  # car, motorcycle, bus, truck
 
     # Vehicle Type Classification
-    vehicle_weights: str = "yolo11n.pt"  # custom model with class names
+    vehicle_weights: str = field(default_factory=lambda: os.getenv("VEHICLE_MODEL_PATH", "yolo11n.pt"))  # custom model with class names
     ignore_classes: List[str] = field(default_factory=lambda: ["other"])  # class names to drop
     conf_per_class: Dict[str, float] = field(default_factory=dict)  # optional per-class conf override
 
