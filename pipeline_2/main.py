@@ -20,13 +20,15 @@ import inference
 
 log = logging.getLogger("pipeline")
 
-FIELD_ORDER = ["event_id", "camera_id", "image", "color", "color_confidence", "make", "make_confidence",
+FIELD_ORDER = ["event_id", "camera_id", "image", "vehicle_type", "vehicle_type_confidence",
+               "color", "color_confidence", "make", "make_confidence",
                "model", "model_confidence", "damage", "damage_confidence"]
 EVENT_FIELD_ORDER = [*FIELD_ORDER, "analysis_stage"]
 
 _EMPTY_MAKE = {"make": None, "make_confidence": None,
                "model": None, "model_confidence": None}
 _EMPTY_COLOR = {"color": None, "color_confidence": None}
+_EMPTY_TYPE = {"vehicle_type": None, "vehicle_type_confidence": None}
 _EMPTY_DAMAGE = {"damage": None, "damage_confidence": None}
 
 
@@ -43,6 +45,12 @@ def analyze_color(image_path: str, strict: bool = False) -> dict:
     if strict:
         return inference.predict_color(image_path)
     return _safe(inference.predict_color, image_path, _EMPTY_COLOR)
+
+
+def analyze_vehicle_type(image_path: str, strict: bool = False) -> dict:
+    if strict:
+        return inference.predict_vehicle_type(image_path)
+    return _safe(inference.predict_vehicle_type, image_path, _EMPTY_TYPE)
 
 
 def analyze_make_model(image_path: str, strict: bool = False) -> dict:
@@ -69,6 +77,7 @@ def analyze_image(
             raise FileNotFoundError(f"Vehicle snapshot not found: {image_path}")
         log.error("Image not found: %s", image_path)
 
+    vehicle_type = analyze_vehicle_type(image_path, strict=strict)
     color = analyze_color(image_path, strict=strict)
     mm = analyze_make_model(image_path, strict=strict)
     damage = analyze_damage(image_path, strict=strict)
@@ -77,6 +86,8 @@ def analyze_image(
         "event_id": event_id,
         "camera_id": camera_id,
         "image": os.path.basename(image_path),
+        "vehicle_type": vehicle_type["vehicle_type"],
+        "vehicle_type_confidence": vehicle_type["vehicle_type_confidence"],
         "color": color["color"],
         "color_confidence": color["color_confidence"],
         "make": mm["make"],

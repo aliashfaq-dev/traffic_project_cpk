@@ -19,8 +19,17 @@ MAKE_MODEL_PATH = _path("MAKE_MODEL_PATH", "models/efficientnet_b3_stanford300_a
 COLOR_MODEL_PATH = _path("COLOR_MODEL_PATH", "models/best_model.pth")
 DAMAGE_MODEL_PATH = _path("DAMAGE_MODEL_PATH", "models/car_damage.pt")
 
-MAKE_IMAGE_SIZE = 300    # TwinCar EfficientNet-B3
-COLOR_IMAGE_SIZE = 380   # EfficientNet-B4
+MAKE_IMAGE_SIZE = 300    # Existing baseline checkpoint
+COLOR_IMAGE_SIZE = 380   # Existing baseline checkpoint
+
+# Optional Pakistan-specific checkpoints produced by the local fine-tuning trainer.
+# Baseline weights remain active when these files are not present.
+PAKISTANI_MAKE_MODEL_PATH = _path("PK_MAKE_MODEL_PATH", "models/pakistani_make_model.pth")
+PAKISTANI_COLOR_MODEL_PATH = _path("PK_COLOR_MODEL_PATH", "models/pakistani_color.pth")
+PAKISTANI_TYPE_MODEL_PATH = _path("PK_TYPE_MODEL_PATH", "models/pakistani_vehicle_type.pth")
+PAKISTANI_MAKE_MIN_CONF = float(os.getenv("PK_MAKE_MIN_CONF", "0.55"))
+PAKISTANI_COLOR_MIN_CONF = float(os.getenv("PK_COLOR_MIN_CONF", "0.45"))
+PAKISTANI_TYPE_MIN_CONF = float(os.getenv("PK_TYPE_MIN_CONF", "0.55"))
 
 DAMAGE_CONF = float(os.getenv("DAMAGE_CONF", "0.25"))  # YOLO detection threshold
 

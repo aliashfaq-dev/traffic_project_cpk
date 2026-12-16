@@ -147,7 +147,37 @@ python pakistani_vehicle_ai\scripts\train_detector.py --data pakistani_vehicle_a
 
 Use a separate YAML and model run for decorations. For tiny mirror hangers, use high-resolution cabin crops and carefully annotated boxes; a low-resolution wide CCTV frame cannot reveal details that were never captured. Consider tiled crops/SAHI only after the baseline is measured.
 
-## 7. Evaluation gates before production integration
+## 7. Connect fine-tuned Pakistan classifiers to Pipeline 2
+
+The trainer writes checkpoints containing task, model architecture, class mapping,
+image size and normalization metadata. Pipeline 2 can load these files when they
+exist, while preserving the current baseline models as fallbacks.
+
+Copy checkpoints to these default paths, or set the environment variables:
+- `pipeline_2/models/pakistani_make_model.pth` — `PK_MAKE_MODEL_PATH`
+- `pipeline_2/models/pakistani_color.pth` — `PK_COLOR_MODEL_PATH`
+- `pipeline_2/models/pakistani_vehicle_type.pth` — `PK_TYPE_MODEL_PATH`
+
+From the repository root, train the three tasks using the same script:
+```bat
+python pakistani_vehicle_ai\scripts\train_classifier.py --data pakistani_vehicle_ai\datasets\pk_cars\classification\make_model --task make_model --epochs 15 --batch-size 4 --image-size 224 --output pipeline_2\models\pakistani_make_model.pth
+python pakistani_vehicle_ai\scripts\train_classifier.py --data pakistani_vehicle_ai\datasets\pk_cars\classification\color --task color --epochs 15 --batch-size 4 --image-size 224 --output pipeline_2\models\pakistani_color.pth
+python pakistani_vehicle_ai\scripts\train_classifier.py --data pakistani_vehicle_ai\datasets\pk_cars\classification\vehicle_type --task vehicle_type --epochs 15 --batch-size 4 --image-size 224 --output pipeline_2\models\pakistani_vehicle_type.pth
+```
+
+Confidence gates are configurable with `PK_MAKE_MIN_CONF` (0.55),
+`PK_COLOR_MIN_CONF` (0.45) and `PK_TYPE_MIN_CONF` (0.55). Predictions below
+the threshold are left unknown rather than guessed. Without a Pakistan make/model
+or colour checkpoint, the existing baseline model remains active. Without a
+Pakistan type checkpoint, Pipeline 1's detector type remains the fallback.
+Pipeline 2 runs type classification before make/model, stores its confidence in
+the analysis JSON and updates the event type only when the custom result is valid.
+
+Do not commit datasets or model weights unless their licences permit it. These
+integration hooks do not mean that Pakistan-specific weights have already been
+trained; accuracy must be measured on a locked, independent test set.
+
+## 8. Evaluation gates before production integration
 
 - Keep the test set locked until model and thresholds are selected.
 - Report per-class precision, recall, F1 and confusion matrix; for detection also report mAP50 and mAP50-95.

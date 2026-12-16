@@ -49,6 +49,8 @@ def test_invalid_path_returns_nulls():
         "make": None, "make_confidence": None, "model": None, "model_confidence": None}
     assert inference.predict_color("does_not_exist.jpg") == {
         "color": None, "color_confidence": None}
+    assert inference.predict_vehicle_type("does_not_exist.jpg") == {
+        "vehicle_type": None, "vehicle_type_confidence": None}
     assert inference.predict_damage("does_not_exist.jpg") == {
         "damage": None, "damage_confidence": None}
 
@@ -56,7 +58,8 @@ def test_invalid_path_returns_nulls():
 def test_save_atomic_replaces_and_orders_fields(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "RESULTS_FILE", str(tmp_path / "results.json"))
     entry = {"event_id": "20261130_ABCDEFGH", "camera_id": "CAM-00001",
-             "image": "x.jpg", "color": "black", "color_confidence": 0.9,
+             "image": "x.jpg", "vehicle_type": "car", "vehicle_type_confidence": 0.9,
+             "color": "black", "color_confidence": 0.9,
              "make": "Toyota", "make_confidence": 0.8, "model": "Corolla",
              "model_confidence": 0.7, "damage": None, "damage_confidence": None}
     main.save(entry)

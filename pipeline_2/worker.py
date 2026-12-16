@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 import config
 
 log = logging.getLogger("pipeline_2.worker")
-ANALYSIS_STAGES = ("color", "make_model", "damage")
+ANALYSIS_STAGES = ("vehicle_type", "color", "make_model", "damage")
 P2_VEHICLE_TYPES = ("car", "rickshaw", "htv", "van", "pickup", "bike", "bus", "truck")
 P2_MAKE_MODEL_TYPES = {"car"}
 P2_DAMAGE_TYPES = {"car", "van", "pickup"}
@@ -123,6 +123,7 @@ def _persist_stage(
                 """
                 UPDATE public.events
                 SET analysis = COALESCE(analysis, '{}'::jsonb) || %s::jsonb,
+                    vehicle_type = COALESCE(%s, vehicle_type),
                     analysis_stage = %s,
                     analysis_status = %s,
                     analysis_updated_at = now(),
@@ -136,6 +137,7 @@ def _persist_stage(
                 """,
                 (
                     json.dumps(stage_result, ensure_ascii=False),
+                    stage_result.get("vehicle_type"),
                     stage,
                     "done" if final_stage else "processing",
                     event["event_time"],
@@ -191,7 +193,7 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
         if not snapshot_path.is_file():
             raise FileNotFoundError(f"Vehicle snapshot does not exist: {snapshot_path}")
 
-        from main import analyze_color, analyze_damage, analyze_make_model, save_event
+        from main import analyze_color, analyze_damage, analyze_make_model, analyze_vehicle_type, save_event
 
         vehicle_type = event.get("vehicle_type")
         if vehicle_type not in P2_VEHICLE_TYPES:
@@ -200,6 +202,8 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
         if not isinstance(prior_analysis, dict):
             raise TypeError(f"Event {event_id} has a non-object analysis value")
         result = {
+            "vehicle_type": None,
+            "vehicle_type_confidence": None,
             "color": None,
             "color_confidence": None,
             "make": None,
@@ -218,6 +222,7 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
             raise ValueError(f"Event {event_id} has unknown analysis stage {completed_stage!r}")
 
         stage_functions = {
+            "vehicle_type": analyze_vehicle_type,
             "color": analyze_color,
             "make_model": analyze_make_model,
             "damage": analyze_damage,
@@ -225,7 +230,12 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
         next_stage_index = (
             0 if completed_stage == "pending" else ANALYSIS_STAGES.index(completed_stage) + 1
         )
-        for stage in ANALYSIS_STAGES[next_stage_index:]:
+        stages_to_run = list(ANALYSIS_STAGES[next_stage_index:])
+        # Backfill the new type classifier for records left midway through the
+        # older three-stage pipeline.
+        if "vehicle_type" not in prior_analysis:
+            stages_to_run.insert(0, "vehicle_type")
+        for stage in stages_to_run:
             if stage == "make_model" and vehicle_type not in P2_MAKE_MODEL_TYPES:
                 stage_result = {
                     "make": None,
@@ -238,6 +248,8 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
             else:
                 stage_result = stage_functions[stage](str(snapshot_path), strict=True)
             result.update(stage_result)
+            if stage == "vehicle_type" and stage_result.get("vehicle_type"):
+                vehicle_type = stage_result["vehicle_type"]
             result["analysis_stage"] = stage
             save_event(result, config.results_file_for_event(event_id))
             event["analysis_updated_at"] = _persist_stage(
@@ -247,7 +259,7 @@ def process_event(connection: Any, event: Dict[str, Any]) -> None:
                 stage_result,
             )
 
-        if completed_stage == ANALYSIS_STAGES[-1]:
+        if not stages_to_run:
             result["analysis_stage"] = completed_stage
             save_event(result, config.results_file_for_event(event_id))
             _mark_already_analyzed(connection, event)
