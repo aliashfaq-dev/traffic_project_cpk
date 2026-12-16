@@ -134,7 +134,7 @@ def test_worker_persists_each_model_stage_in_order(
 
     calls = []
 
-    def vehicle_type(_path, strict=False):
+    def classify_type(_path, strict=False):
         calls.append("vehicle_type")
         return {"vehicle_type": None, "vehicle_type_confidence": None}
 
@@ -155,7 +155,7 @@ def test_worker_persists_each_model_stage_in_order(
         calls.append("damage")
         return {"damage": None, "damage_confidence": None}
 
-    monkeypatch.setattr(main, "analyze_vehicle_type", vehicle_type)
+    monkeypatch.setattr(main, "analyze_vehicle_type", classify_type)
     monkeypatch.setattr(main, "analyze_color", color)
     monkeypatch.setattr(main, "analyze_make_model", make_model)
     monkeypatch.setattr(main, "analyze_damage", damage)
